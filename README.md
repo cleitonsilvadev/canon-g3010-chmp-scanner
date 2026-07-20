@@ -76,6 +76,25 @@ CMD_GET_DIMENSIONS= 0xdc20
 
 **Notes on HTTPS (port 443):** same CHMP semantics, but requires forcing `TLSv1.2` as the *maximum* version — the printer's embedded server doesn't speak 1.3, and the self-signed cert is only valid for the printer's LAN IP.
 
+## Repo layout
+
+```
+src/
+  chmp_scan.py    single-file client, read top to bottom for the full protocol implementation
+```
+
+Inside `chmp_scan.py`:
+
+| Section | What it does |
+|---|---|
+| `log`, `recv_until`, `parse_headers`, `read_chunked`, `read_response` | Raw HTTP + chunked-transfer parsing over a bare socket — no `requests`/`urllib`, since CHMP needs manual control of the POST-then-GET framing |
+| `class Chmp` | Session wrapper: opens the socket/TLS connection, drives each command as a POST-then-GET pair |
+| `build_command`, `checksum_params` | Binary command framing — header bytes, param payload, checksum |
+| `cmd_start_session`, `cmd_abort_session`, `cmd_capability_query`, `cmd_get_dimensions`, `cmd_scan_start_3`, `cmd_status_3`, `cmd_read_image` | One builder per CHMP command code (see command table above) |
+| `a4_params` | Builds the ScanParam3 payload for a given DPI / color mode |
+| `status_code`, `require_ok`, `parse_image_block` | Response decoding — status bytes, ACK/NAK checks, JPEG block extraction from `ReadImage` |
+| `main` | CLI entrypoint — arg parsing, runs the 13-step scan sequence end to end, writes the output file |
+
 ## Usage
 
 ```bash
