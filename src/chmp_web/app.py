@@ -6,6 +6,7 @@ from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import chmp_scan
@@ -14,7 +15,8 @@ from .config import Settings
 from .jobs import JobSnapshot, ScanAlreadyRunningError, ScanFunc, ScanManager
 from .storage import ScanRecord, ScanStorage
 
-INDEX_HTML = Path(__file__).parent / "static" / "index.html"
+STATIC_DIR = Path(__file__).parent / "static"
+INDEX_HTML = STATIC_DIR / "index.html"
 KEEPALIVE_SECONDS = 15
 KEEPALIVE_COMMENT = ": keepalive\n\n"
 MESSAGE_ALREADY_RUNNING = "Já existe um scan em andamento"
@@ -34,6 +36,7 @@ def record_to_dict(record: ScanRecord) -> dict:
     image_url = f"/api/scans/{record.id}/image"
     return {
         "id": record.id,
+        "number": record.number,
         "created_at": record.created_at.isoformat(),
         "dpi": record.dpi,
         "color": record.color,
@@ -67,6 +70,7 @@ def create_app(settings: Settings, scan_func: ScanFunc = chmp_scan.scan) -> Fast
     manager = ScanManager(scan_func, storage, settings.printer_host)
     app = FastAPI(title="Scanner · Canon G3010")
     app.state.manager = manager
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
     def existing_image_path(scan_id: str) -> Path:
         path = storage.path_for(scan_id)

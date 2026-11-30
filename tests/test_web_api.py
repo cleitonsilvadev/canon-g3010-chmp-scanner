@@ -119,14 +119,14 @@ def test_invalid_scan_request_returns_422(tmp_path, body):
 
 
 @pytest.mark.parametrize(
-    ("exc", "expected"),
+    ("exc", "expected", "expected_code"),
     [
-        (PrinterBusyError("StartSession: busy"), "Impressora ocupada, tente de novo em instantes"),
-        (ConnectionRefusedError("refused"), f"Impressora não respondeu em {PRINTER_HOST}"),
-        (RuntimeError("ScanParam3 failed"), "Falha no scan: ScanParam3 failed"),
+        (PrinterBusyError("StartSession: busy"), "Impressora ocupada, tente de novo em instantes", "busy"),
+        (ConnectionRefusedError("refused"), f"Impressora não respondeu em {PRINTER_HOST}", "unreachable"),
+        (RuntimeError("ScanParam3 failed"), "Falha no scan: ScanParam3 failed", "failed"),
     ],
 )
-def test_scan_errors_become_portuguese_messages(tmp_path, exc, expected):
+def test_scan_errors_become_portuguese_messages(tmp_path, exc, expected, expected_code):
     client = make_client(tmp_path, failing_scan(exc))
     client.post("/api/scans", json={"dpi": 300, "color": "color"})
 
@@ -134,6 +134,7 @@ def test_scan_errors_become_portuguese_messages(tmp_path, exc, expected):
 
     assert snapshot.state == STATE_ERROR
     assert snapshot.error == expected
+    assert snapshot.error_code == expected_code
 
 
 def test_timeout_after_connecting_reports_printer_stopped(tmp_path):
@@ -222,3 +223,45 @@ def test_event_stream_sends_snapshot_then_progress(tmp_path):
     assert [event["stage"] for event in received[2:4]] == [STAGE_SCANNING, STAGE_RECEIVING]
     assert received[-1]["bytes_received"] == len(FAKE_JPEG)
     assert manager._subscriptions == set()
+
+
+def test_scans_are_numbered_sequentially_and_failures_leave_no_gap(tmp_path):
+    outcomes = iter([FAKE_JPEG, RuntimeError("ScanParam3 failed"), FAKE_JPEG])
+
+    def scripted_scan(host, *, dpi, grayscale, on_progress):
+        outcome = next(outcomes)
+
+        if isinstance(outcome, Exception):
+            raise outcome
+
+        return outcome
+
+    client = make_client(tmp_path, scripted_scan)
+    numbers = []
+
+    for _ in range(3):
+        client.post("/api/scans", json={"dpi": 300, "color": "color"})
+        numbers.append(wait_until_finished(client).number)
+
+    listed = client.get("/api/scans").json()["scans"]
+
+    assert numbers == [1, 2, 2]
+    assert sorted(scan["number"] for scan in listed) == [1, 2]
+    assert all(scan["id"].endswith(f"-n{scan['number']}") for scan in listed)
+
+
+def test_scan_saved_before_numbering_has_no_number(tmp_path):
+    storage = ScanStorage(tmp_path)
+    storage.save(storage.new_id(datetime(2026, 11, 30, 9, 0, 0), 150, "gray"), FAKE_JPEG)
+
+    scans = make_client(tmp_path).get("/api/scans").json()["scans"]
+
+    assert scans[0]["number"] is None
+    assert storage.next_number() == 1
+
+
+def test_static_fonts_are_served(tmp_path):
+    response = make_client(tmp_path).get("/static/fonts/barlow-condensed-600.woff2")
+
+    assert response.status_code == 200
+    assert response.content[:4] == b"wOF2"

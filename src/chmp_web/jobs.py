@@ -22,18 +22,33 @@ GRAY = "gray"
 MESSAGE_BUSY = "Impressora ocupada, tente de novo em instantes"
 MESSAGE_STOPPED_RESPONDING = "A impressora parou de responder durante o scan"
 
+ERROR_BUSY = "busy"
+ERROR_UNREACHABLE = "unreachable"
+ERROR_STOPPED = "stopped"
+ERROR_FAILED = "failed"
+
 ScanFunc = Callable[..., bytes]
+
+
+@dataclass(frozen=True)
+class ScanFailure:
+    """A machine-readable code (the page picks the recovery hint from it) plus the Portuguese message."""
+
+    code: str
+    message: str
 
 
 @dataclass(frozen=True)
 class JobSnapshot:
     state: str = STATE_IDLE
     id: str | None = None
+    number: int | None = None
     dpi: int | None = None
     color: str | None = None
     stage: str | None = None
     bytes_received: int = 0
     error: str | None = None
+    error_code: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -50,18 +65,18 @@ class ScanAlreadyRunningError(Exception):
     """A scan is in progress; the printer only handles one at a time."""
 
 
-def user_message(exc: Exception, stage: str | None, printer_host: str) -> str:
-    """Translate a scan failure into the Portuguese message shown on the page."""
+def describe_failure(exc: Exception, stage: str | None, printer_host: str) -> ScanFailure:
+    """Translate a scan failure into what the page shows."""
     if isinstance(exc, PrinterBusyError):
-        return MESSAGE_BUSY
+        return ScanFailure(ERROR_BUSY, MESSAGE_BUSY)
 
     if isinstance(exc, OSError) and stage == STAGE_CONNECTING:
-        return f"Impressora não respondeu em {printer_host}"
+        return ScanFailure(ERROR_UNREACHABLE, f"Impressora não respondeu em {printer_host}")
 
     if isinstance(exc, OSError):
-        return MESSAGE_STOPPED_RESPONDING
+        return ScanFailure(ERROR_STOPPED, MESSAGE_STOPPED_RESPONDING)
 
-    return f"Falha no scan: {exc}"
+    return ScanFailure(ERROR_FAILED, f"Falha no scan: {exc}")
 
 
 class ScanManager:
@@ -91,8 +106,11 @@ class ScanManager:
             if self._snapshot.state == STATE_RUNNING:
                 raise ScanAlreadyRunningError
 
-            scan_id = self._storage.new_id(self._clock(), dpi, color)
-            running = JobSnapshot(state=STATE_RUNNING, id=scan_id, dpi=dpi, color=color, stage=STAGE_CONNECTING)
+            number = self._storage.next_number()
+            scan_id = self._storage.new_id(self._clock(), dpi, color, number)
+            running = JobSnapshot(
+                state=STATE_RUNNING, id=scan_id, number=number, dpi=dpi, color=color, stage=STAGE_CONNECTING
+            )
             self._set_snapshot_locked(running)
 
         threading.Thread(target=self._run, args=(scan_id, dpi, color), daemon=True).start()
@@ -121,8 +139,8 @@ class ScanManager:
             self._storage.save(scan_id, image)
         except Exception as exc:  # every failure must reach the page
             logger.exception("scan %s failed", scan_id)
-            message = user_message(exc, self.snapshot.stage, self._printer_host)
-            self._update(state=STATE_ERROR, error=message)
+            failure = describe_failure(exc, self.snapshot.stage, self._printer_host)
+            self._update(state=STATE_ERROR, error=failure.message, error_code=failure.code)
             return
 
         logger.info("scan %s saved", scan_id)
