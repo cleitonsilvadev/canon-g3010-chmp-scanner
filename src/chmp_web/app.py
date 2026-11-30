@@ -188,6 +188,22 @@ def bundle_router(storage: ScanStorage) -> APIRouter:
     return router
 
 
+def live_image_router(manager: ScanManager) -> APIRouter:
+    router = APIRouter(prefix="/api/scans/current")
+
+    @router.get("/image")
+    def current_image(id: str) -> StreamingResponse:
+        """The scan in progress as a growing JPEG, so the page draws it while the printer reads."""
+        chunks = manager.live_image(id)
+
+        if chunks is None:
+            raise HTTPException(status_code=404, detail=MESSAGE_NOT_FOUND)
+
+        return StreamingResponse(chunks, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+    return router
+
+
 def scan_router(manager: ScanManager, storage: ScanStorage, stopping: threading.Event) -> APIRouter:
     router = APIRouter(prefix="/api/scans")
 
@@ -269,6 +285,7 @@ def create_app(
     app.state.stop_streams = threading.Event()
     app.include_router(printer_router(directory, manager))
     app.include_router(bundle_router(storage))
+    app.include_router(live_image_router(manager))
     app.include_router(scan_router(manager, storage, app.state.stop_streams))
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 

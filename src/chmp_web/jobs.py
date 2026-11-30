@@ -3,9 +3,10 @@
 import asyncio
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
+from functools import partial
 
 from chmp_scan import STAGE_CONNECTING, PrinterBusyError, ScanProgress
 
@@ -19,6 +20,8 @@ STATE_RUNNING = "running"
 STATE_DONE = "done"
 STATE_ERROR = "error"
 GRAY = "gray"
+# How long a live-image stream sleeps between checks when no bytes arrive.
+LIVE_WAIT_SECONDS = 15
 
 MESSAGE_BUSY = "Impressora ocupada, tente de novo em instantes"
 MESSAGE_STOPPED_RESPONDING = "A impressora parou de responder durante o scan"
@@ -64,6 +67,70 @@ class Subscription:
     queue: asyncio.Queue = field(default_factory=asyncio.Queue)
 
 
+class LiveImage:
+    """JPEG bytes of the scan in progress, readable by any number of streams while they grow.
+
+    The printer sends a baseline JPEG top to bottom, so a browser fed these bytes as they
+    arrive draws the page as the scanner reads it.
+    """
+
+    def __init__(self):
+        self._condition = threading.Condition()
+        self._scan_id: str | None = None
+        self._data = bytearray()
+        self._finished = True
+
+    def reset(self, scan_id: str) -> None:
+        with self._condition:
+            self._scan_id = scan_id
+            self._data = bytearray()
+            self._finished = False
+            self._condition.notify_all()
+
+    def append(self, chunk: bytes) -> None:
+        if not chunk:
+            return
+
+        with self._condition:
+            self._data.extend(chunk)
+            self._condition.notify_all()
+
+    def finish(self) -> None:
+        with self._condition:
+            self._finished = True
+            self._condition.notify_all()
+
+    def stream(self, scan_id: str) -> Iterator[bytes] | None:
+        with self._condition:
+            if scan_id != self._scan_id:
+                return None
+
+        return self._chunks_from(scan_id)
+
+    def _chunks_from(self, scan_id: str) -> Iterator[bytes]:
+        sent = 0
+
+        while True:
+            with self._condition:
+                self._condition.wait_for(partial(self._has_news, scan_id, sent), timeout=LIVE_WAIT_SECONDS)
+
+                if self._scan_id != scan_id:
+                    return
+
+                chunk = bytes(self._data[sent:])
+                done = self._finished
+
+            if chunk:
+                sent += len(chunk)
+                yield chunk
+
+            if done and not chunk:
+                return
+
+    def _has_news(self, scan_id: str, sent: int) -> bool:
+        return self._scan_id != scan_id or self._finished or len(self._data) > sent
+
+
 class ScanAlreadyRunningError(Exception):
     """A scan is in progress; the printer only handles one at a time."""
 
@@ -97,6 +164,7 @@ class ScanManager:
         self._lock = threading.Lock()
         self._snapshot = JobSnapshot()
         self._subscriptions: set[Subscription] = set()
+        self._live = LiveImage()
 
     @property
     def snapshot(self) -> JobSnapshot:
@@ -125,6 +193,7 @@ class ScanManager:
                 printer_name=printer.name,
             )
             self._set_snapshot_locked(running)
+            self._live.reset(scan_id)
 
         threading.Thread(target=self._run, args=(scan_id, dpi, color, printer), daemon=True).start()
         return scan_id
@@ -146,7 +215,17 @@ class ScanManager:
         with self._lock:
             self._subscriptions.discard(subscription)
 
+    def live_image(self, scan_id: str) -> Iterator[bytes] | None:
+        """Bytes of the scan in progress as they arrive, or None when that scan is not the live one."""
+        return self._live.stream(scan_id)
+
     def _run(self, scan_id: str, dpi: int, color: str, printer: ResolvedPrinter) -> None:
+        try:
+            self._run_scan(scan_id, dpi, color, printer)
+        finally:
+            self._live.finish()
+
+    def _run_scan(self, scan_id: str, dpi: int, color: str, printer: ResolvedPrinter) -> None:
         try:
             image = self._scan_func(
                 printer.host,
@@ -165,6 +244,7 @@ class ScanManager:
         self._update(state=STATE_DONE)
 
     def _on_progress(self, progress: ScanProgress) -> None:
+        self._live.append(progress.chunk)
         self._update(stage=progress.stage, bytes_received=progress.bytes_received)
 
     def _update(self, **changes) -> None:

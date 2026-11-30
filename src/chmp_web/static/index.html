@@ -323,6 +323,37 @@
     color: var(--ink);
   }
 
+  /* The page as the printer reads it: a baseline JPEG drawn top to bottom while it arrives. */
+  .frame__live {
+    position: absolute;
+    inset: 0;
+    background: var(--paper);
+  }
+
+  .frame__live img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    object-position: top;
+  }
+
+  .frame[data-live] #frame-progress {
+    position: relative;
+    z-index: 1;
+    align-self: end;
+    gap: 0;
+    padding: 8px 12px;
+    background: color-mix(in srgb, var(--ground) 92%, transparent);
+    border-top: 1px solid var(--hair);
+  }
+
+  .frame[data-live] #frame-progress h2 { font-size: 15px; line-height: 20px; }
+
+  .frame[data-live] #progress-detail { display: none; }
+
+  .frame[data-live] .frame__bytes { font-size: 15px; }
+
   /* The scan head: a single line sweeping the frame while the printer scans. */
   .scan-head {
     position: absolute;
@@ -1016,6 +1047,8 @@
           <button class="button" type="button" data-open-printer-panel>Escolher impressora</button>
         </div>
 
+        <div class="frame__live" id="frame-live" hidden></div>
+
         <div class="frame__message" id="frame-progress" hidden>
           <h2 id="progress-stage">Conectando à impressora…</h2>
           <p id="progress-detail"></p>
@@ -1164,6 +1197,7 @@
 
   const API_SCANS = "/api/scans";
   const API_EVENTS = "/api/scans/current/events";
+  const API_LIVE_IMAGE = "/api/scans/current/image";
   const API_PRINTERS = "/api/printers";
   const API_PRINTER_SELECTED = "/api/printers/selected";
   const API_PRINTERS_REFRESH = "/api/printers/refresh";
@@ -1283,6 +1317,7 @@
     progressBytes: document.getElementById("progress-bytes"),
     progressbar: document.getElementById("progressbar"),
     scanHead: document.getElementById("scan-head"),
+    frameLive: document.getElementById("frame-live"),
     errorTitle: document.getElementById("error-title"),
     errorHint: document.getElementById("error-hint"),
     retryButton: document.getElementById("retry-button"),
@@ -1325,6 +1360,7 @@
     dismissedErrorId: null,
     pendingDelete: null,
     shareFiles: new Map(),
+    liveScanId: null,
     printers: null,
     printerPending: false,
     printerPollTimer: null,
@@ -1574,6 +1610,7 @@
     elements.frameError.hidden = state !== STATE.error;
     elements.frameLink.hidden = state !== STATE.done;
     elements.scanHead.hidden = !(state === STATE.running && app.job.stage === STAGE.scanning);
+    renderLiveImage(state);
 
     if (state === STATE.running) {
       renderProgress();
@@ -1591,6 +1628,42 @@
     }
 
     renderEmptyFrame();
+  }
+
+  function isReceivingImage(state) {
+    return state === STATE.running && app.job.stage === STAGE.receiving && app.job.bytes_received > 0;
+  }
+
+  // While the image arrives, the frame shows it growing from the top; the
+  // stream is dropped (and the request aborted) as soon as the scan ends.
+  function renderLiveImage(state) {
+    const receiving = isReceivingImage(state);
+    elements.frame.toggleAttribute("data-live", receiving);
+    elements.frameLive.hidden = !receiving;
+
+    if (!receiving) {
+      clearLiveImage(state);
+      return;
+    }
+
+    if (app.liveScanId === app.job.id) {
+      return;
+    }
+
+    app.liveScanId = app.job.id;
+    const image = document.createElement("img");
+    image.alt = `Nº ${app.job.number ?? nextNumber()} chegando da impressora`;
+    image.src = `${API_LIVE_IMAGE}?id=${encodeURIComponent(app.job.id)}`;
+    elements.frameLive.replaceChildren(image);
+  }
+
+  function clearLiveImage(state) {
+    if (state === STATE.running || app.liveScanId === null) {
+      return;
+    }
+
+    app.liveScanId = null;
+    elements.frameLive.replaceChildren();
   }
 
   function nextNumber() {

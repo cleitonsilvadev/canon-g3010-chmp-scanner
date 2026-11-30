@@ -288,3 +288,38 @@ def test_event_stream_ends_when_server_stops(tmp_path):
 
     assert remaining == []
     assert manager._subscriptions == set()
+
+
+def test_live_image_streams_bytes_while_the_scan_runs(tmp_path):
+    first_half, second_half = FAKE_JPEG[:500], FAKE_JPEG[500:]
+    first_sent = threading.Event()
+    release = threading.Event()
+
+    def streaming_scan(host, *, dpi, grayscale, on_progress):
+        on_progress(ScanProgress(STAGE_RECEIVING, len(first_half), chunk=first_half))
+        first_sent.set()
+        release.wait(WAIT_TIMEOUT_SECONDS)
+        on_progress(ScanProgress(STAGE_RECEIVING, len(FAKE_JPEG), chunk=second_half))
+        return FAKE_JPEG
+
+    client = make_client(tmp_path, streaming_scan)
+    scan_id = client.post("/api/scans", json={"dpi": 300, "color": "color"}).json()["id"]
+    assert first_sent.wait(WAIT_TIMEOUT_SECONDS)
+
+    with client.stream("GET", f"/api/scans/current/image?id={scan_id}") as response:
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "image/jpeg"
+        chunks = response.iter_bytes()
+        received = next(chunks)
+        assert received == first_half
+        release.set()
+        received += b"".join(chunks)
+
+    assert received == FAKE_JPEG
+    assert wait_until_finished(client).state == STATE_DONE
+
+
+def test_live_image_of_an_unknown_scan_is_404(tmp_path):
+    client = make_client(tmp_path)
+
+    assert client.get("/api/scans/current/image?id=nope").status_code == 404

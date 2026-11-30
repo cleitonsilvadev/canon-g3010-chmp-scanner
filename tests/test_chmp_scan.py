@@ -108,6 +108,14 @@ class TestHappyPath:
         assert received[0] > 0
         assert received[-1] <= len(jpeg)
 
+    def test_receiving_chunks_rebuild_the_whole_jpeg(self, start_printer):
+        start_printer()
+
+        jpeg, events = run_scan()
+
+        streamed = b"".join(event.chunk for event in events if event.stage == chmp_scan.STAGE_RECEIVING)
+        assert streamed == jpeg
+
     def test_every_request_carries_chmp_version_and_alternates_post_get(self, start_printer):
         printer = start_printer()
 

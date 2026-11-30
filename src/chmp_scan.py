@@ -64,6 +64,7 @@ class PrinterBusyError(RuntimeError):
 class ScanProgress:
     stage: str
     bytes_received: int = 0
+    chunk: bytes = b""
 
 
 ProgressCallback = Callable[[ScanProgress], None]
@@ -371,6 +372,9 @@ def read_image(conn, report):
         image.extend(data)
         log(f"  chunk declared={declared_len} used={len(data)} total={len(image)} end={end}")
 
+        if data:
+            report(ScanProgress(STAGE_RECEIVING, len(image), chunk=data))
+
         if end:
             return bytes(image)
 
@@ -378,7 +382,6 @@ def read_image(conn, report):
 
         if data:
             last_data_at = now
-            report(ScanProgress(STAGE_RECEIVING, len(image)))
 
         if now - last_data_at > READ_IMAGE_IDLE_TIMEOUT_SECONDS:
             raise TimeoutError(f"no image data for {READ_IMAGE_IDLE_TIMEOUT_SECONDS}s after {len(image)} bytes")
