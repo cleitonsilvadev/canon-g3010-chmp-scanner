@@ -137,31 +137,66 @@
   }
 
   .bar h1 {
+    flex: none;
     margin: 0;
     font: 600 20px/24px var(--ui);
     letter-spacing: -.01em;
   }
 
+  /* The printer status is a button: it opens the printer panel. */
   .printer {
     display: flex;
     align-items: center;
     gap: 8px;
-    margin: 0;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 4px;
+    border: 0;
+    background: none;
     font-size: 13px;
     line-height: 16px;
     color: var(--muted);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
   }
 
+  .printer:hover { color: var(--ink); }
+
   .printer__dot {
+    flex: none;
     width: 8px;
     height: 8px;
     border-radius: 50%;
     background: var(--ink);
   }
 
-  .printer[data-state="running"] .printer__dot {
+  .printer__text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-decoration: underline;
+    text-decoration-color: var(--hair);
+    text-underline-offset: 4px;
+  }
+
+  .printer:hover .printer__text { text-decoration-color: currentColor; }
+
+  .printer__chevron {
+    flex: none;
+    width: 16px;
+    height: 16px;
+  }
+
+  .printer[data-state="running"] .printer__dot,
+  .printer[data-state="searching"] .printer__dot {
     background: transparent;
     border: 1.5px dashed var(--ink);
+  }
+
+  .printer[data-state="offline"] .printer__dot {
+    background: transparent;
+    border: 1.5px solid var(--muted);
   }
 
   .printer[data-state="error"] .printer__dot { background: var(--red); }
@@ -215,6 +250,7 @@
     display: grid;
     aspect-ratio: 210 / 297;
     overflow: hidden;
+    grid-template-rows: minmax(0, 1fr);
     background: var(--paper);
     border: 4px solid var(--edge);
     border-top: 0;
@@ -245,8 +281,21 @@
     align-self: center;
     display: grid;
     gap: 8px;
+    max-height: 100%;
     padding: 20px;
+    overflow-y: auto;
     text-align: center;
+  }
+
+  .frame__hints {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--muted);
   }
 
   .frame__message h2 {
@@ -673,16 +722,202 @@
   .undo p { flex: 1; margin: 0; font-size: 14px; }
 
   .undo .link { color: var(--ground); text-decoration-color: color-mix(in srgb, var(--ground) 45%, transparent); padding: 0 8px; }
+
+  /* ---------- printer panel ---------- */
+
+  /* A flat sheet: rises from the bottom on phones, drops under the status
+     button on desktop. No card look: hairlines and space only. */
+  .panel {
+    padding: 0;
+    border: 0;
+    background: var(--ground);
+    color: var(--ink);
+  }
+
+  .panel::backdrop { background: rgba(0, 0, 0, .4); }
+
+  .panel[open] {
+    display: block;
+    position: fixed;
+    inset: auto 0 0 0;
+    width: 100%;
+    max-width: none;
+    max-height: min(86dvh, 640px);
+    margin: 0;
+    overflow-y: auto;
+    border-top: 1.5px solid var(--edge);
+    border-radius: var(--radius) var(--radius) 0 0;
+    animation: sheet-up .22s var(--ease-out);
+  }
+
+  @keyframes sheet-up {
+    from { opacity: 0; transform: translateY(24px); }
+    to { opacity: 1; transform: none; }
+  }
+
+  @media (min-width: 900px) {
+    .panel::backdrop { background: transparent; }
+
+    .panel[open] {
+      inset: var(--panel-top, 56px) var(--panel-right, 32px) auto auto;
+      width: 380px;
+      max-height: calc(100dvh - var(--panel-top, 56px) - 16px);
+      border: 1.5px solid var(--edge);
+      border-radius: var(--radius);
+      animation: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .panel[open] { animation: none; }
+  }
+
+  .panel__body {
+    display: grid;
+    gap: 12px;
+    padding: 8px var(--gutter) calc(16px + env(safe-area-inset-bottom));
+  }
+
+  @media (min-width: 900px) {
+    .panel__body { padding-bottom: 16px; }
+  }
+
+  .panel__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 48px;
+  }
+
+  .panel__title {
+    margin: 0;
+    font: 600 20px/24px var(--ui);
+    letter-spacing: -.01em;
+  }
+
+  .icon-button {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-right: -12px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius);
+    background: none;
+    color: var(--ink);
+    cursor: pointer;
+  }
+
+  .icon-button:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+
+  .icon-button svg { width: 20px; height: 20px; }
+
+  .panel__controls { display: grid; gap: 12px; }
+
+  .panel__pinned { display: grid; gap: 4px; }
+
+  .panel__pinned p { margin: 0; color: var(--muted); }
+
+  .panel__pinned .panel__host {
+    color: var(--ink);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .panel__status {
+    margin: 0;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--muted);
+  }
+
+  .printer-list {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .printer-option {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr);
+    align-items: start;
+    gap: 12px;
+    min-height: 56px;
+    padding: 10px 0;
+    border-top: 1px solid var(--hair);
+    cursor: pointer;
+  }
+
+  .printer-option:last-of-type { border-bottom: 1px solid var(--hair); }
+
+  .printer-option input {
+    appearance: none;
+    width: 20px;
+    height: 20px;
+    margin: 1px 0 0;
+    border: 1.5px solid var(--edge);
+    border-radius: 50%;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .printer-option input:checked { background: radial-gradient(circle, var(--ink) 0 5px, transparent 5.5px); }
+
+  .printer-option input:disabled { cursor: not-allowed; opacity: .5; }
+
+  .printer-option__name { display: block; font-weight: 600; overflow-wrap: anywhere; }
+
+  .printer-option__details {
+    display: block;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .add-ip {
+    display: grid;
+    gap: 6px;
+    padding-top: 12px;
+    border-top: 1px solid var(--hair);
+  }
+
+  .add-ip label { font: 600 14px/20px var(--ui); }
+
+  .add-ip__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+
+  .text-field {
+    min-width: 0;
+    min-height: 48px;
+    padding: 0 12px;
+    border: 1.5px solid var(--edge);
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--ink);
+    font-size: 16px;
+  }
+
+  .text-field::placeholder { color: var(--muted); }
+
+  .text-field:disabled { border-color: var(--hair); color: var(--muted); cursor: not-allowed; }
 </style>
 </head>
 <body>
 <main class="app">
   <header class="bar">
     <h1>Scanner</h1>
-    <p class="printer" id="printer" data-state="idle">
+    <button class="printer" id="printer" type="button" data-state="idle" aria-haspopup="dialog" aria-expanded="false" aria-controls="printer-panel">
       <span class="printer__dot" aria-hidden="true"></span>
-      <span id="printer-text">Impressora pronta</span>
-    </p>
+      <span class="printer__text" id="printer-text">Impressora</span>
+      <svg class="icon printer__chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+    </button>
   </header>
 
   <section class="stage" aria-label="Documento atual">
@@ -698,6 +933,22 @@
         <div class="frame__message" id="frame-empty">
           <h2>Pronto para escanear</h2>
           <p>Coloque o documento no vidro da impressora, com o lado escrito para baixo, e toque em Escanear.</p>
+        </div>
+
+        <div class="frame__message" id="frame-no-printer" hidden>
+          <h2>Nenhuma impressora encontrada</h2>
+          <ul class="frame__hints">
+            <li>Impressora ligada</li>
+            <li>Mesma rede Wi-Fi</li>
+            <li>No Mac: Ajustes do Sistema → Privacidade e Segurança → Rede local</li>
+          </ul>
+          <button class="button" type="button" data-open-printer-panel>Adicionar por IP</button>
+        </div>
+
+        <div class="frame__message" id="frame-choose" hidden>
+          <h2>Escolha a impressora</h2>
+          <p>Encontramos mais de uma na rede.</p>
+          <button class="button" type="button" data-open-printer-panel>Escolher impressora</button>
         </div>
 
         <div class="frame__message" id="frame-progress" hidden>
@@ -778,6 +1029,40 @@
   </form>
 </main>
 
+<dialog class="panel" id="printer-panel" aria-labelledby="panel-title">
+  <div class="panel__body">
+    <div class="panel__head">
+      <h2 class="panel__title" id="panel-title">Impressora</h2>
+      <button class="icon-button" type="button" id="panel-close" aria-label="Fechar">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+
+    <div class="panel__pinned" id="panel-pinned" hidden>
+      <p class="panel__host" id="panel-host"></p>
+      <p>Definida na configuração do servidor (CHMP_PRINTER_HOST)</p>
+    </div>
+
+    <div class="panel__controls" id="panel-controls">
+      <fieldset class="printer-list" id="printer-list">
+        <legend class="visually-hidden">Impressoras encontradas</legend>
+      </fieldset>
+      <p class="panel__status" id="panel-status" role="status" hidden></p>
+      <button class="button" type="button" id="refresh-button">Procurar de novo</button>
+
+      <form class="add-ip" id="add-ip-form">
+        <label for="ip-input">Adicionar por IP</label>
+        <div class="add-ip__row">
+          <input class="text-field" id="ip-input" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="192.168.0.23">
+          <button class="button" type="submit" id="add-ip-button">Adicionar</button>
+        </div>
+      </form>
+    </div>
+
+    <p class="controls__notice" id="panel-notice" role="alert" hidden></p>
+  </div>
+</dialog>
+
 <div class="undo" id="undo" role="status" hidden>
   <p id="undo-text"></p>
   <button class="link" type="button" id="undo-button">Desfazer</button>
@@ -790,6 +1075,15 @@
 
   const API_SCANS = "/api/scans";
   const API_EVENTS = "/api/scans/current/events";
+  const API_PRINTERS = "/api/printers";
+  const API_PRINTER_SELECTED = "/api/printers/selected";
+  const API_PRINTERS_REFRESH = "/api/printers/refresh";
+  const JSON_HEADERS = { "Content-Type": "application/json" };
+  const HTTP_CONFLICT = 409;
+  const NO_PRINTER_CODE = "no_printer";
+  const PRINTER_POLL_MS = 1000;
+  const PANEL_GAP_PX = 8;
+  const PANEL_EDGE_PX = 16;
   const DELETE_UNDO_MS = 6000;
   const BYTES_PER_MB = 1000000;
   const MINUTE_MS = 60000;
@@ -832,20 +1126,63 @@
     failed: "O scan não deu certo",
   };
 
+  const PRINTER_STATE = { idle: "idle", running: "running", error: "error", offline: "offline", searching: "searching" };
+
   const PRINTER_TEXT = {
-    idle: "Impressora pronta",
+    unknown: "Impressora",
     running: "Escaneando…",
-    error: "Precisa de atenção",
+    searching: "Procurando impressora…",
+    choose: "Escolher impressora",
+    none: "Nenhuma impressora",
   };
+
+  const PRINTER_SUFFIX = {
+    idle: "pronta",
+    error: "precisa de atenção",
+    offline: "fora da rede",
+  };
+
+  const EMPTY = { ready: "ready", none: "none", choose: "choose" };
+
+  const PANEL_TEXT = {
+    scanLocked: "Aguarde o scan terminar para trocar de impressora.",
+    searching: "Procurando impressoras…",
+    none: "Nenhuma impressora encontrada na rede.",
+    searchButton: "Procurar de novo",
+    searchingButton: "Procurando…",
+    emptyHost: "Digite o endereço IP da impressora.",
+    networkError: "Sem conexão com o servidor do scanner. Confira a rede e tente de novo.",
+    selectFailed: "Não foi possível trocar de impressora.",
+    addFailed: "Não foi possível adicionar a impressora.",
+    added: "Impressora adicionada.",
+  };
+
+  // Shown in the panel until the first GET /api/printers answers.
+  const PRINTERS_UNKNOWN = { selected: null, pinned_by_config: false, searching: true, printers: [] };
 
   const elements = {
     printer: document.getElementById("printer"),
     printerText: document.getElementById("printer-text"),
+    panel: document.getElementById("printer-panel"),
+    panelClose: document.getElementById("panel-close"),
+    panelPinned: document.getElementById("panel-pinned"),
+    panelHost: document.getElementById("panel-host"),
+    panelControls: document.getElementById("panel-controls"),
+    panelStatus: document.getElementById("panel-status"),
+    panelNotice: document.getElementById("panel-notice"),
+    printerList: document.getElementById("printer-list"),
+    refreshButton: document.getElementById("refresh-button"),
+    addIpForm: document.getElementById("add-ip-form"),
+    ipInput: document.getElementById("ip-input"),
+    addIpButton: document.getElementById("add-ip-button"),
+    openPanelButtons: document.querySelectorAll("[data-open-printer-panel]"),
     frame: document.getElementById("frame"),
     frameNumber: document.getElementById("frame-number"),
     frameMeta: document.getElementById("frame-meta"),
     frameLink: document.getElementById("frame-link"),
     frameEmpty: document.getElementById("frame-empty"),
+    frameNoPrinter: document.getElementById("frame-no-printer"),
+    frameChoose: document.getElementById("frame-choose"),
     frameProgress: document.getElementById("frame-progress"),
     frameError: document.getElementById("frame-error"),
     frameCircle: document.getElementById("frame-circle"),
@@ -887,6 +1224,11 @@
     dismissedErrorId: null,
     pendingDelete: null,
     shareFiles: new Map(),
+    printers: null,
+    printerPending: false,
+    printerPollTimer: null,
+    printerListSignature: null,
+    panelOpener: null,
   };
 
   // ---------- formatting ----------
@@ -991,6 +1333,14 @@
     renderResult();
     renderStrip();
     renderControls();
+    renderPanel();
+  }
+
+  // Printer data changes often (polling); redraw only what depends on it.
+  function renderPrinterViews() {
+    renderPrinter();
+    renderFrame();
+    renderPanel();
   }
 
   function isRunning() {
@@ -1005,21 +1355,96 @@
 
   function renderPrinter() {
     const state = printerState();
+    const text = printerHeaderText(state);
     elements.printer.dataset.state = state;
-    elements.printerText.textContent = PRINTER_TEXT[state];
+    elements.printerText.textContent = text;
+    elements.printer.setAttribute("aria-label", `Impressora: ${text}`);
     document.title = isRunning() ? `Escaneando… · ${PAGE_TITLE}` : PAGE_TITLE;
   }
 
   function printerState() {
     if (isRunning()) {
-      return STATE.running;
+      return PRINTER_STATE.running;
     }
 
     if (hasFreshError()) {
-      return STATE.error;
+      return PRINTER_STATE.error;
     }
 
-    return STATE.idle;
+    return availabilityState();
+  }
+
+  function availabilityState() {
+    if (!app.printers) {
+      return PRINTER_STATE.idle;
+    }
+
+    const printer = activePrinter();
+
+    if (!printer) {
+      return app.printers.searching ? PRINTER_STATE.searching : PRINTER_STATE.offline;
+    }
+
+    return printer.online ? PRINTER_STATE.idle : PRINTER_STATE.offline;
+  }
+
+  function printerHeaderText(state) {
+    if (state === PRINTER_STATE.running) {
+      return PRINTER_TEXT.running;
+    }
+
+    if (!app.printers) {
+      return PRINTER_TEXT.unknown;
+    }
+
+    const printer = activePrinter();
+
+    if (!printer) {
+      return missingPrinterText(app.printers);
+    }
+
+    return `${printer.name} · ${PRINTER_SUFFIX[state]}`;
+  }
+
+  function missingPrinterText(info) {
+    if (info.printers.length > 1) {
+      return PRINTER_TEXT.choose;
+    }
+
+    return info.searching ? PRINTER_TEXT.searching : PRINTER_TEXT.none;
+  }
+
+  // The printer a scan would use now: the chosen one, or the only one found
+  // (the server uses and saves it on the first scan).
+  function activePrinter() {
+    const info = app.printers;
+
+    if (!info) {
+      return null;
+    }
+
+    const selected = info.printers.find((printer) => printer.id === info.selected);
+
+    if (selected) {
+      return selected;
+    }
+
+    const canUseOnlyPrinter = info.selected === null || info.pinned_by_config;
+    return canUseOnlyPrinter && info.printers.length === 1 ? info.printers[0] : null;
+  }
+
+  function emptyVariant() {
+    const info = app.printers;
+
+    if (!info || activePrinter()) {
+      return EMPTY.ready;
+    }
+
+    if (info.printers.length > 1) {
+      return EMPTY.choose;
+    }
+
+    return info.searching ? EMPTY.ready : EMPTY.none;
   }
 
   function frameState() {
@@ -1037,7 +1462,10 @@
   function renderFrame() {
     const state = frameState();
     elements.frame.dataset.state = state;
-    elements.frameEmpty.hidden = state !== "empty";
+    const variant = state === "empty" ? emptyVariant() : null;
+    elements.frameEmpty.hidden = variant !== EMPTY.ready;
+    elements.frameNoPrinter.hidden = variant !== EMPTY.none;
+    elements.frameChoose.hidden = variant !== EMPTY.choose;
     elements.frameProgress.hidden = state !== STATE.running;
     elements.frameError.hidden = state !== STATE.error;
     elements.frameLink.hidden = state !== STATE.done;
@@ -1074,7 +1502,7 @@
 
   function renderProgress() {
     const job = app.job;
-    const stageText = STAGE_TEXT[job.stage] ?? STAGE_TEXT.connecting;
+    const stageText = progressStageText(job);
     const receiving = job.stage === STAGE.receiving && job.bytes_received > 0;
 
     elements.frameNumber.textContent = `Nº ${job.number ?? nextNumber()}`;
@@ -1087,14 +1515,36 @@
     elements.progressbar.setAttribute("aria-valuetext", stageText);
   }
 
-  function renderError() {
-    const code = app.job.error_code ?? "failed";
+  function progressStageText(job) {
+    const knownText = STAGE_TEXT[job.stage];
 
+    if (knownText && job.stage !== STAGE.connecting) {
+      return knownText;
+    }
+
+    return job.printer_name ? `Conectando à ${job.printer_name}…` : STAGE_TEXT.connecting;
+  }
+
+  function errorTitle(job) {
+    const code = job.error_code ?? "failed";
+
+    if (code === "unreachable" && job.printer_name) {
+      return `${job.printer_name} não respondeu`;
+    }
+
+    return ERROR_TITLE[code] ?? ERROR_TITLE.failed;
+  }
+
+  function errorHint(job) {
+    return ERROR_HINT[job.error_code ?? "failed"] ?? ERROR_HINT.failed;
+  }
+
+  function renderError() {
     elements.frameNumber.textContent = `Nº ${app.job.number ?? nextNumber()}`;
     elements.frameMeta.textContent = "NÃO ESCANEADO";
     elements.frameCircle.toggleAttribute("hidden", true);
-    elements.errorTitle.textContent = ERROR_TITLE[code] ?? ERROR_TITLE.failed;
-    elements.errorHint.textContent = ERROR_HINT[code] ?? ERROR_HINT.failed;
+    elements.errorTitle.textContent = errorTitle(app.job);
+    elements.errorHint.textContent = errorHint(app.job);
   }
 
   function renderFrameImage(scan) {
@@ -1226,15 +1676,15 @@
   async function startScan() {
     hideNotice();
     const form = new FormData(elements.form);
-    const body = JSON.stringify({ dpi: Number(form.get("dpi")), color: form.get("color") });
+    const settings = { dpi: Number(form.get("dpi")), color: form.get("color") };
 
     elements.scanButton.disabled = true;
 
     try {
-      const response = await fetch(API_SCANS, { method: "POST", headers: { "Content-Type": "application/json" }, body });
+      const response = await sendJson(API_SCANS, "POST", settings);
 
-      if (response.status === 409) {
-        showNotice("Já existe um scan em andamento. Aguarde ele terminar.");
+      if (response.status === HTTP_CONFLICT) {
+        await handleScanConflict(response);
         return;
       }
 
@@ -1245,12 +1695,43 @@
 
       const { id } = await response.json();
       app.seenRunningIds.add(id);
+      refreshPrinters();
     } catch (error) {
       console.error(error);
-      showNotice("Sem conexão com o servidor do scanner. Confira a rede e tente de novo.");
+      showNotice(PANEL_TEXT.networkError);
     } finally {
       renderControls();
     }
+  }
+
+  async function handleScanConflict(response) {
+    const body = await readJsonOrEmpty(response);
+
+    if (body.code === NO_PRINTER_CODE) {
+      showNotice("Escolha uma impressora para escanear.");
+      openPrinterPanel();
+      return;
+    }
+
+    showNotice("Já existe um scan em andamento. Aguarde ele terminar.");
+  }
+
+  function sendJson(url, method, payload) {
+    return fetch(url, { method, headers: JSON_HEADERS, body: JSON.stringify(payload) });
+  }
+
+  async function readJsonOrEmpty(response) {
+    try {
+      return await response.json();
+    } catch (error) {
+      console.error(error);
+      return {};
+    }
+  }
+
+  async function readDetail(response, fallback) {
+    const body = await readJsonOrEmpty(response);
+    return typeof body.detail === "string" ? body.detail : fallback;
   }
 
   function showNotice(message) {
@@ -1265,6 +1746,7 @@
   async function handleSnapshot(snapshot) {
     const previous = app.job;
     app.job = snapshot;
+    refreshPrintersAfterScan(previous);
 
     if (snapshot.state === STATE.running) {
       app.seenRunningIds.add(snapshot.id);
@@ -1280,11 +1762,17 @@
     }
 
     if (snapshot.state === STATE.error && previous?.state === STATE.running) {
-      const code = snapshot.error_code ?? "failed";
-      announce(`${ERROR_TITLE[code] ?? ERROR_TITLE.failed}. ${ERROR_HINT[code] ?? ERROR_HINT.failed}`);
+      announce(`${errorTitle(snapshot)}. ${errorHint(snapshot)}`);
     }
 
     render();
+  }
+
+  // A scan may have auto-selected the only printer or updated its address.
+  function refreshPrintersAfterScan(previous) {
+    if (previous?.state === STATE.running && !isRunning()) {
+      refreshPrinters();
+    }
   }
 
   async function showFinishedScan(snapshot) {
@@ -1391,12 +1879,315 @@
     render();
   }
 
+  // ---------- printers ----------
+
+  async function fetchPrinters() {
+    const response = await fetch(API_PRINTERS);
+
+    if (!response.ok) {
+      throw new Error(`lista de impressoras: HTTP ${response.status}`);
+    }
+
+    return response.json();
+  }
+
+  async function refreshPrinters() {
+    try {
+      applyPrinters(await fetchPrinters());
+    } catch (error) {
+      console.error(error);
+    }
+  }
+
+  function applyPrinters(info) {
+    app.printers = info;
+    renderPrinterViews();
+    syncPrinterPolling();
+  }
+
+  function isPanelOpen() {
+    return elements.panel.open;
+  }
+
+  // Poll while the printer search runs, and while the panel is open.
+  function syncPrinterPolling() {
+    const shouldPoll = isPanelOpen() || Boolean(app.printers?.searching);
+    const isPolling = app.printerPollTimer !== null;
+
+    if (shouldPoll && !isPolling) {
+      app.printerPollTimer = window.setInterval(refreshPrinters, PRINTER_POLL_MS);
+      return;
+    }
+
+    if (!shouldPoll && isPolling) {
+      window.clearInterval(app.printerPollTimer);
+      app.printerPollTimer = null;
+    }
+  }
+
+  function isPanelLocked() {
+    return isRunning() || app.printerPending;
+  }
+
+  function printerDetails(printer) {
+    const details = [printer.host];
+
+    if (printer.manual) {
+      details.push("adicionada por IP");
+    }
+
+    if (!printer.online) {
+      details.push("fora da rede");
+    } else if (!printer.manual) {
+      details.push("na rede agora");
+    }
+
+    if (!printer.tested) {
+      details.push("modelo não testado");
+    }
+
+    return details.join(" · ");
+  }
+
+  function buildPrinterOption(printer) {
+    const label = document.createElement("label");
+    label.className = "printer-option";
+
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "printer";
+    radio.value = printer.id;
+
+    const text = document.createElement("span");
+
+    const name = document.createElement("span");
+    name.className = "printer-option__name";
+    name.textContent = printer.name;
+
+    const details = document.createElement("span");
+    details.className = "printer-option__details";
+    details.textContent = printerDetails(printer);
+
+    text.append(name, details);
+    label.append(radio, text);
+    return label;
+  }
+
+  function printerRadios() {
+    return [...elements.printerList.querySelectorAll("input")];
+  }
+
+  // Rebuild the rows only when the printers changed, so keyboard focus survives polling.
+  function renderPrinterList(info, locked) {
+    const signature = JSON.stringify(info.printers);
+
+    if (signature !== app.printerListSignature) {
+      app.printerListSignature = signature;
+      rebuildPrinterList(info.printers);
+    }
+
+    const checkedId = activePrinter()?.id ?? null;
+
+    for (const radio of printerRadios()) {
+      radio.checked = radio.value === checkedId;
+      radio.disabled = locked;
+    }
+  }
+
+  function rebuildPrinterList(printers) {
+    const focusedId = elements.printerList.querySelector("input:focus")?.value;
+
+    elements.printerList.querySelectorAll(".printer-option").forEach((option) => option.remove());
+    elements.printerList.append(...printers.map(buildPrinterOption));
+    printerRadios().find((radio) => radio.value === focusedId)?.focus();
+  }
+
+  function panelStatusText(info) {
+    if (isRunning()) {
+      return PANEL_TEXT.scanLocked;
+    }
+
+    if (info.searching) {
+      return PANEL_TEXT.searching;
+    }
+
+    return info.printers.length === 0 ? PANEL_TEXT.none : "";
+  }
+
+  function renderPanel() {
+    if (!isPanelOpen()) {
+      return;
+    }
+
+    const info = app.printers ?? PRINTERS_UNKNOWN;
+    const locked = isPanelLocked();
+    const statusText = panelStatusText(info);
+
+    elements.panelPinned.hidden = !info.pinned_by_config;
+    elements.panelControls.hidden = info.pinned_by_config;
+    elements.panelHost.textContent = activePrinter()?.host ?? "";
+    elements.panelStatus.textContent = statusText;
+    elements.panelStatus.hidden = statusText === "";
+    elements.refreshButton.disabled = info.searching;
+    elements.refreshButton.textContent = info.searching ? PANEL_TEXT.searchingButton : PANEL_TEXT.searchButton;
+    elements.ipInput.disabled = locked;
+    elements.addIpButton.disabled = locked;
+    renderPrinterList(info, locked);
+  }
+
+  function showPanelNotice(message) {
+    elements.panelNotice.textContent = message;
+    elements.panelNotice.hidden = false;
+  }
+
+  function hidePanelNotice() {
+    elements.panelNotice.hidden = true;
+  }
+
+  // On desktop the panel hangs under the status button; phones ignore these.
+  function positionPanel() {
+    const rect = elements.printer.getBoundingClientRect();
+    const top = Math.max(rect.bottom + PANEL_GAP_PX, PANEL_EDGE_PX);
+    const right = Math.max(document.documentElement.clientWidth - rect.right, PANEL_EDGE_PX);
+
+    elements.panel.style.setProperty("--panel-top", `${Math.round(top)}px`);
+    elements.panel.style.setProperty("--panel-right", `${Math.round(right)}px`);
+  }
+
+  function focusPanelStart() {
+    const radio = elements.printerList.querySelector("input:checked:not(:disabled)")
+      ?? elements.printerList.querySelector("input:not(:disabled)");
+
+    radio?.focus();
+  }
+
+  function openPrinterPanel() {
+    if (isPanelOpen()) {
+      return;
+    }
+
+    app.panelOpener = document.activeElement;
+    hidePanelNotice();
+    positionPanel();
+    elements.panel.showModal();
+    elements.printer.setAttribute("aria-expanded", "true");
+    renderPanel();
+    focusPanelStart();
+    refreshPrinters();
+    syncPrinterPolling();
+  }
+
+  function handlePanelClosed() {
+    elements.printer.setAttribute("aria-expanded", "false");
+    syncPrinterPolling();
+
+    const opener = app.panelOpener?.isConnected ? app.panelOpener : elements.printer;
+    app.panelOpener = null;
+    opener.focus();
+  }
+
+  function closeOnBackdropClick(event) {
+    if (event.target === elements.panel) {
+      elements.panel.close();
+    }
+  }
+
+  async function submitPrinterChange(send, fallbackMessage) {
+    hidePanelNotice();
+    app.printerPending = true;
+    renderPanel();
+
+    try {
+      const response = await send();
+
+      if (!response.ok) {
+        showPanelNotice(await readDetail(response, fallbackMessage));
+        return false;
+      }
+
+      applyPrinters(await response.json());
+      return true;
+    } catch (error) {
+      console.error(error);
+      showPanelNotice(PANEL_TEXT.networkError);
+      return false;
+    } finally {
+      app.printerPending = false;
+      renderPanel();
+    }
+  }
+
+  function selectPrinter(printerId) {
+    return submitPrinterChange(
+      () => sendJson(API_PRINTER_SELECTED, "PUT", { id: printerId }),
+      PANEL_TEXT.selectFailed,
+    );
+  }
+
+  async function addPrinterByHost(host) {
+    const added = await submitPrinterChange(
+      () => sendJson(API_PRINTERS, "POST", { host }),
+      PANEL_TEXT.addFailed,
+    );
+
+    if (added) {
+      elements.ipInput.value = "";
+      announce(PANEL_TEXT.added);
+    }
+  }
+
+  function handleAddIpSubmit(event) {
+    event.preventDefault();
+    const host = elements.ipInput.value.trim();
+
+    if (host === "") {
+      showPanelNotice(PANEL_TEXT.emptyHost);
+      elements.ipInput.focus();
+      return;
+    }
+
+    addPrinterByHost(host);
+  }
+
+  function handlePrinterChange(event) {
+    if (event.target.matches("input[type=radio]")) {
+      selectPrinter(event.target.value);
+    }
+  }
+
+  async function requestPrinterSearch() {
+    hidePanelNotice();
+
+    try {
+      const response = await fetch(API_PRINTERS_REFRESH, { method: "POST" });
+
+      if (!response.ok) {
+        throw new Error(`procurar impressoras: HTTP ${response.status}`);
+      }
+
+      await refreshPrinters();
+    } catch (error) {
+      console.error(error);
+      showPanelNotice(PANEL_TEXT.networkError);
+    }
+  }
+
   // ---------- wiring ----------
 
   elements.form.addEventListener("submit", (event) => {
     event.preventDefault();
     startScan();
   });
+
+  elements.printer.addEventListener("click", openPrinterPanel);
+  elements.openPanelButtons.forEach((button) => button.addEventListener("click", openPrinterPanel));
+  elements.panelClose.addEventListener("click", () => elements.panel.close());
+  elements.panel.addEventListener("click", closeOnBackdropClick);
+  elements.panel.addEventListener("close", handlePanelClosed);
+  elements.printerList.addEventListener("change", handlePrinterChange);
+  elements.refreshButton.addEventListener("click", requestPrinterSearch);
+  elements.addIpForm.addEventListener("submit", handleAddIpSubmit);
+  window.addEventListener("resize", positionPanel);
 
   elements.quality.addEventListener("change", renderControls);
   elements.retryButton.addEventListener("click", startScan);
@@ -1413,7 +2204,7 @@
   window.addEventListener("pagehide", commitPendingDelete);
 
   async function init() {
-    await refreshScans();
+    await Promise.all([refreshScans(), refreshPrinters()]);
     render();
     connectEvents();
   }

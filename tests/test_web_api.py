@@ -5,16 +5,19 @@ import time
 from datetime import datetime
 
 import pytest
+from fake_discovery import FakeDiscovery
 from fastapi.testclient import TestClient
 
 from chmp_scan import STAGE_RECEIVING, STAGE_SCANNING, PrinterBusyError, ScanProgress
 from chmp_web.app import create_app, stream_events
 from chmp_web.config import Settings
 from chmp_web.jobs import STATE_DONE, STATE_ERROR, STATE_IDLE, STATE_RUNNING, ScanManager
+from chmp_web.printers import ResolvedPrinter
 from chmp_web.storage import ScanStorage
 
 FAKE_JPEG = b"\xff\xd8\xff\xe0" + bytes(range(256)) * 4 + b"\xff\xd9"
 PRINTER_HOST = "10.0.0.99"
+PRINTER_NAME = "Canon G3010 series"
 WAIT_TIMEOUT_SECONDS = 5
 WAIT_STEP_SECONDS = 0.01
 
@@ -33,8 +36,10 @@ def failing_scan(exc):
 
 
 def make_client(tmp_path, scan_func=fake_scan):
-    settings = Settings(printer_host=PRINTER_HOST, scans_dir=tmp_path, port=0)
-    return TestClient(create_app(settings, scan_func=scan_func))
+    settings = Settings(
+        printer_host=PRINTER_HOST, scans_dir=tmp_path, port=0, state_file=tmp_path / "chmp-printer.json"
+    )
+    return TestClient(create_app(settings, scan_func=scan_func, discovery=FakeDiscovery()))
 
 
 def wait_until_finished(client):
@@ -122,7 +127,7 @@ def test_invalid_scan_request_returns_422(tmp_path, body):
     ("exc", "expected", "expected_code"),
     [
         (PrinterBusyError("StartSession: busy"), "Impressora ocupada, tente de novo em instantes", "busy"),
-        (ConnectionRefusedError("refused"), f"Impressora não respondeu em {PRINTER_HOST}", "unreachable"),
+        (ConnectionRefusedError("refused"), f"Impressora em {PRINTER_HOST} não respondeu", "unreachable"),
         (RuntimeError("ScanParam3 failed"), "Falha no scan: ScanParam3 failed", "failed"),
     ],
 )
@@ -202,7 +207,7 @@ def test_index_serves_page(tmp_path):
 
 
 def test_event_stream_sends_snapshot_then_progress(tmp_path):
-    manager = ScanManager(fake_scan, ScanStorage(tmp_path), PRINTER_HOST)
+    manager = ScanManager(fake_scan, ScanStorage(tmp_path), lambda: ResolvedPrinter(PRINTER_NAME, PRINTER_HOST))
 
     async def collect_until_done():
         events = stream_events(manager)
@@ -218,7 +223,9 @@ def test_event_stream_sends_snapshot_then_progress(tmp_path):
     received = asyncio.run(asyncio.wait_for(collect_until_done(), WAIT_TIMEOUT_SECONDS))
 
     assert received[0]["state"] == STATE_IDLE
+    assert received[0]["printer_name"] is None
     assert received[1]["state"] == STATE_RUNNING
+    assert {event["printer_name"] for event in received[1:]} == {PRINTER_NAME}
     assert received[1]["stage"] == "connecting"
     assert [event["stage"] for event in received[2:4]] == [STAGE_SCANNING, STAGE_RECEIVING]
     assert received[-1]["bytes_received"] == len(FAKE_JPEG)

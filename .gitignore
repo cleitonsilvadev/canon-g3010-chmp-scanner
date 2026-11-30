@@ -8,3 +8,4 @@ scans/
 .venv/
 .pytest_cache/
 .ruff_cache/
+chmp-printer.json

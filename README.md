@@ -117,11 +117,16 @@ uv sync
 uv run chmp-web            # http://<this-machine-ip>:8000
 ```
 
+The printer is found automatically: the server listens for Canon printers advertising themselves on the local network (mDNS/DNS-SD, through the pure-Python `zeroconf` library, so nothing to install on the system). With exactly one Canon printer on the network it is used and remembered; with several, pick one from the printer button at the top of the page. The choice is stored by the printer's stable identity, not its IP, so a DHCP lease change does not break anything. If discovery cannot see the printer (other subnet, VPN), use "Adicionar por IP" on the page, or pin it with `CHMP_PRINTER_HOST`.
+
 | Variable | Default | |
 |---|---|---|
-| `CHMP_PRINTER_HOST` | `192.168.0.16` | printer IP |
+| `CHMP_PRINTER_HOST` | _(none)_ | optional: pin the printer by IP or hostname; the page then cannot switch printers |
 | `CHMP_SCANS_DIR` | `./scans` | history folder |
+| `CHMP_STATE_FILE` | `<parent of CHMP_SCANS_DIR>/chmp-printer.json` | where the chosen printer is remembered |
 | `CHMP_PORT` | `8000` | HTTP port (binds `0.0.0.0`) |
+
+On macOS, if scans fail with `No route to host` even though the printer is reachable, allow Python under System Settings → Privacy & Security → Local Network.
 
 There is no authentication: run it only on a trusted LAN.
 

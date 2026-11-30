@@ -9,6 +9,7 @@ from datetime import datetime
 
 from chmp_scan import STAGE_CONNECTING, PrinterBusyError, ScanProgress
 
+from .printers import ResolvedPrinter
 from .storage import ScanStorage
 
 logger = logging.getLogger(__name__)
@@ -28,6 +29,7 @@ ERROR_STOPPED = "stopped"
 ERROR_FAILED = "failed"
 
 ScanFunc = Callable[..., bytes]
+PrinterResolver = Callable[[], ResolvedPrinter]
 
 
 @dataclass(frozen=True)
@@ -49,6 +51,7 @@ class JobSnapshot:
     bytes_received: int = 0
     error: str | None = None
     error_code: str | None = None
+    printer_name: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -65,13 +68,13 @@ class ScanAlreadyRunningError(Exception):
     """A scan is in progress; the printer only handles one at a time."""
 
 
-def describe_failure(exc: Exception, stage: str | None, printer_host: str) -> ScanFailure:
+def describe_failure(exc: Exception, stage: str | None, printer_name: str) -> ScanFailure:
     """Translate a scan failure into what the page shows."""
     if isinstance(exc, PrinterBusyError):
         return ScanFailure(ERROR_BUSY, MESSAGE_BUSY)
 
     if isinstance(exc, OSError) and stage == STAGE_CONNECTING:
-        return ScanFailure(ERROR_UNREACHABLE, f"Impressora não respondeu em {printer_host}")
+        return ScanFailure(ERROR_UNREACHABLE, f"{printer_name} não respondeu")
 
     if isinstance(exc, OSError):
         return ScanFailure(ERROR_STOPPED, MESSAGE_STOPPED_RESPONDING)
@@ -84,12 +87,12 @@ class ScanManager:
         self,
         scan_func: ScanFunc,
         storage: ScanStorage,
-        printer_host: str,
+        resolve_printer: PrinterResolver,
         clock: Callable[[], datetime] = datetime.now,
     ):
         self._scan_func = scan_func
         self._storage = storage
-        self._printer_host = printer_host
+        self._resolve_printer = resolve_printer
         self._clock = clock
         self._lock = threading.Lock()
         self._snapshot = JobSnapshot()
@@ -101,20 +104,35 @@ class ScanManager:
             return self._snapshot
 
     def start(self, dpi: int, color: str) -> str:
-        """Start a scan in a background thread and return its id."""
-        with self._lock:
-            if self._snapshot.state == STATE_RUNNING:
-                raise ScanAlreadyRunningError
+        """Start a scan in a background thread and return its id.
 
+        Raises ScanAlreadyRunningError first, then NoPrinterError when no printer can be resolved.
+        """
+        self._raise_if_running(self.snapshot)
+        printer = self._resolve_printer()
+
+        with self._lock:
+            self._raise_if_running(self._snapshot)
             number = self._storage.next_number()
             scan_id = self._storage.new_id(self._clock(), dpi, color, number)
             running = JobSnapshot(
-                state=STATE_RUNNING, id=scan_id, number=number, dpi=dpi, color=color, stage=STAGE_CONNECTING
+                state=STATE_RUNNING,
+                id=scan_id,
+                number=number,
+                dpi=dpi,
+                color=color,
+                stage=STAGE_CONNECTING,
+                printer_name=printer.name,
             )
             self._set_snapshot_locked(running)
 
-        threading.Thread(target=self._run, args=(scan_id, dpi, color), daemon=True).start()
+        threading.Thread(target=self._run, args=(scan_id, dpi, color, printer), daemon=True).start()
         return scan_id
+
+    @staticmethod
+    def _raise_if_running(snapshot: JobSnapshot) -> None:
+        if snapshot.state == STATE_RUNNING:
+            raise ScanAlreadyRunningError
 
     def subscribe(self) -> Subscription:
         """Register an SSE listener; must be called from the event loop that will read the queue."""
@@ -128,10 +146,10 @@ class ScanManager:
         with self._lock:
             self._subscriptions.discard(subscription)
 
-    def _run(self, scan_id: str, dpi: int, color: str) -> None:
+    def _run(self, scan_id: str, dpi: int, color: str, printer: ResolvedPrinter) -> None:
         try:
             image = self._scan_func(
-                self._printer_host,
+                printer.host,
                 dpi=dpi,
                 grayscale=color == GRAY,
                 on_progress=self._on_progress,
@@ -139,7 +157,7 @@ class ScanManager:
             self._storage.save(scan_id, image)
         except Exception as exc:  # every failure must reach the page
             logger.exception("scan %s failed", scan_id)
-            failure = describe_failure(exc, self.snapshot.stage, self._printer_host)
+            failure = describe_failure(exc, self.snapshot.stage, printer.name)
             self._update(state=STATE_ERROR, error=failure.message, error_code=failure.code)
             return
 
