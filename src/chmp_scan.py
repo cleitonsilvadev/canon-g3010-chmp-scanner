@@ -7,6 +7,7 @@ Usage:
     python chmp_scan.py --host <printer-ip> --dpi 300 --out scan.jpg
 """
 import argparse
+import itertools
 import socket
 import struct
 import sys
@@ -14,6 +15,14 @@ import time
 
 
 EP = "/canon/ij/command2/port3"
+
+READ_IMAGE_BLOCK_SIZE_64K = 0x20
+IMAGE_BLOCK_HEADER_SIZE = 16
+END_OF_SCAN_FLAG = 0x20
+# High-DPI scans stream hundreds of blocks (many of them empty while the
+# carriage is still moving), so the read loop is bounded by time, not count.
+READ_IMAGE_IDLE_TIMEOUT_SECONDS = 60
+READ_IMAGE_TOTAL_TIMEOUT_SECONDS = 900
 
 XML_MODE_SHIFT_BLANK = b'<?xml version="1.0" encoding="utf-8" ?><cmd xmlns:ivec="http://www.canon.com/ns/cmd/2008/07/common/" xmlns:vcn="http://www.canon.com/ns/cmd/2008/07/canon/"><ivec:contents><ivec:operation>VendorCmd</ivec:operation><ivec:param_set servicetype="scan"><ivec:jobID> </ivec:jobID><vcn:ijoperation>ModeShift</vcn:ijoperation><vcn:ijmode>1</vcn:ijmode></ivec:param_set></ivec:contents></cmd>'
 XML_START_JOB = b'<?xml version="1.0" encoding="utf-8" ?><cmd xmlns:ivec="http://www.canon.com/ns/cmd/2008/07/common/"><ivec:contents><ivec:operation>StartJob</ivec:operation><ivec:param_set servicetype="scan"><ivec:jobID>00000001</ivec:jobID><ivec:bidi>1</ivec:bidi></ivec:param_set></ivec:contents></cmd>'
@@ -236,12 +245,49 @@ def require_ok(resp, label):
 
 def parse_image_block(resp):
     require_ok(resp, "ReadImage")
-    if len(resp) < 16:
+
+    if len(resp) < IMAGE_BLOCK_HEADER_SIZE:
         raise RuntimeError(f"short image response: {resp.hex()}")
-    end = (resp[8] & 0x20) != 0
+
+    end = (resp[8] & END_OF_SCAN_FLAG) != 0
     data_len = struct.unpack(">I", resp[12:16])[0]
-    data = resp[16:16 + data_len] if data_len and len(resp) >= 16 + data_len else b""
+    data = resp[IMAGE_BLOCK_HEADER_SIZE:IMAGE_BLOCK_HEADER_SIZE + data_len]
+
+    if len(data) < data_len:
+        raise RuntimeError(f"truncated image block: declared {data_len} bytes, received {len(data)}")
+
     return end, data_len, data
+
+
+def read_image(conn):
+    """Collect ReadImage blocks until the printer flags end-of-scan.
+
+    Fails if no data arrives for READ_IMAGE_IDLE_TIMEOUT_SECONDS or the whole
+    transfer exceeds READ_IMAGE_TOTAL_TIMEOUT_SECONDS.
+    """
+    image = bytearray()
+    started_at = time.monotonic()
+    last_data_at = started_at
+
+    for block_index in itertools.count():
+        resp = conn.exchange(cmd_read_image(READ_IMAGE_BLOCK_SIZE_64K), f"ReadImage {block_index:04d}")
+        end, declared_len, data = parse_image_block(resp)
+        image.extend(data)
+        log(f"  chunk declared={declared_len} used={len(data)} total={len(image)} end={end}")
+
+        if end:
+            return bytes(image)
+
+        now = time.monotonic()
+
+        if data:
+            last_data_at = now
+
+        if now - last_data_at > READ_IMAGE_IDLE_TIMEOUT_SECONDS:
+            raise TimeoutError(f"no image data for {READ_IMAGE_IDLE_TIMEOUT_SECONDS}s after {len(image)} bytes")
+
+        if now - started_at > READ_IMAGE_TOTAL_TIMEOUT_SECONDS:
+            raise TimeoutError(f"image transfer exceeded {READ_IMAGE_TOTAL_TIMEOUT_SECONDS}s after {len(image)} bytes")
 
 
 def main():
@@ -254,7 +300,6 @@ def main():
     args = parser.parse_args()
 
     conn = Chmp(args.host, args.timeout)
-    image = bytearray()
     try:
         conn.exchange(b"\x00", "handshake 1")
         conn.exchange(b"\x00", "handshake 2")
@@ -291,16 +336,7 @@ def main():
                 raise TimeoutError("timed out waiting for scan data ready")
 
         conn.exchange(cmd_get_dimensions(), "GetDimensions")
-
-        for i in range(200):
-            resp = conn.exchange(cmd_read_image(0x20), f"ReadImage {i:03d}")
-            end, declared_len, data = parse_image_block(resp)
-            image.extend(data)
-            log(f"  chunk declared={declared_len} used={len(data)} total={len(image)} end={end}")
-            if end:
-                break
-        else:
-            raise RuntimeError("ReadImage loop limit reached without end-of-scan")
+        image = read_image(conn)
 
         if not image.startswith(b"\xff\xd8"):
             log(f"warning: collected data does not start with JPEG SOI: {image[:16].hex()}")
