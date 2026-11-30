@@ -12,7 +12,7 @@ dependencies = [
 ]
 
 [project.scripts]
-chmp-web = "chmp_web.server:run"
+web = "chmp_web.server:run"
 
 [dependency-groups]
 dev = [

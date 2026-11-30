@@ -16,7 +16,7 @@ GRACEFUL_SHUTDOWN_SECONDS = 2
 
 
 def run() -> None:
-    """Entry point for `uv run chmp-web`."""
+    """Entry point for `uv run web`."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     settings = Settings.from_env()
     logging.getLogger(__name__).info(

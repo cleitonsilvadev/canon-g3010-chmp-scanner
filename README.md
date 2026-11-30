@@ -114,7 +114,7 @@ A small web page to scan from any device on the home network (phone included): p
 
 ```bash
 uv sync
-uv run chmp-web            # http://<this-machine-ip>:8000
+uv run web                 # http://<this-machine-ip>:8000
 ```
 
 The printer is found automatically: the server listens for Canon printers advertising themselves on the local network (mDNS/DNS-SD, through the pure-Python `zeroconf` library, so nothing to install on the system). With exactly one Canon printer on the network it is used and remembered; with several, pick one from the printer button at the top of the page. The choice is stored by the printer's stable identity, not its IP, so a DHCP lease change does not break anything. If discovery cannot see the printer (other subnet, VPN), use "Adicionar por IP" on the page, or pin it with `CHMP_PRINTER_HOST`.
