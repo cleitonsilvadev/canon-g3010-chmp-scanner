@@ -9,3 +9,4 @@ scans/
 .pytest_cache/
 .ruff_cache/
 chmp-printer.json
+!docs/*.png

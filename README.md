@@ -112,6 +112,13 @@ Requires the printer to already be reachable on the network (same LAN, or routed
 
 A small web page to scan from any device on the home network (phone included): pick 150 / 300 / 600 dpi and color or gray, watch the progress live, preview and download the JPEG. Every scan is also kept in a history folder, so nothing is lost if a download fails. Only one scan runs at a time; while it runs the button is disabled on every open page.
 
+<p>
+  <img src="docs/screenshot-mobile.png" alt="Scan page on a phone: the finished scan as a numbered frame circled in red, with Compartilhar and Baixar below and the quality and color choices at the bottom" width="260">
+  <img src="docs/screenshot-desktop.png" alt="Scan page on a desktop: the finished scan on the left, actions, scan controls and the numbered history strip on the right" width="560">
+</p>
+
+*Screenshots use a synthetic document and simulated scans.*
+
 ```bash
 uv sync
 uv run web                 # http://<this-machine-ip>:8000
