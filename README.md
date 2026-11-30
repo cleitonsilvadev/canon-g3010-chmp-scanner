@@ -81,6 +81,8 @@ CMD_GET_DIMENSIONS= 0xdc20
 ```
 src/
   chmp_scan.py    single-file client, read top to bottom for the full protocol implementation
+  chmp_web/       FastAPI web UI on top of chmp_scan.scan() (see "Web UI" below)
+tests/            pytest suite; fake_printer.py emulates the CHMP endpoint
 ```
 
 Inside `chmp_scan.py`:
@@ -92,8 +94,10 @@ Inside `chmp_scan.py`:
 | `build_command`, `checksum_params` | Binary command framing — header bytes, param payload, checksum |
 | `cmd_start_session`, `cmd_abort_session`, `cmd_capability_query`, `cmd_get_dimensions`, `cmd_scan_start_3`, `cmd_status_3`, `cmd_read_image` | One builder per CHMP command code (see command table above) |
 | `a4_params` | Builds the ScanParam3 payload for a given DPI / color mode |
-| `status_code`, `require_ok`, `parse_image_block` | Response decoding — status bytes, ACK/NAK checks, JPEG block extraction from `ReadImage` |
-| `main` | CLI entrypoint — arg parsing, runs the 13-step scan sequence end to end, writes the output file |
+| `status_code`, `require_ok`, `parse_image_block` | Response decoding — status bytes, ACK/NAK/busy checks, JPEG block extraction from `ReadImage` (a block shorter than its declared length is an error) |
+| `start_scan_session`, `wait_until_ready`, `read_image`, `end_scan_session` | The 13-step sequence split in phases; `wait_until_ready` retries while Status3 answers busy, `read_image` is bounded by idle/total time (600 dpi streams ~530 blocks) |
+| `scan` | Library entrypoint — returns the JPEG bytes and reports `ScanProgress` (connecting → preparing → scanning → receiving); raises `PrinterBusyError` if the printer is busy before the scan starts |
+| `main` | CLI entrypoint — arg parsing, calls `scan()`, writes the output file |
 
 ## Usage
 
@@ -102,7 +106,32 @@ python src/chmp_scan.py --host <printer-ip> --dpi 300 --out scan.jpg
 python src/chmp_scan.py --host <printer-ip> --dpi 600 --gray --out scan-gray.jpg
 ```
 
-Requires the printer to already be reachable on the network (same LAN, or routed via VPN/Tailscale). No SANE, no drivers, no vendor app.
+Requires the printer to already be reachable on the network (same LAN, or routed via VPN/Tailscale). No SANE, no drivers, no vendor app. The CLI itself needs only the Python standard library.
+
+## Web UI
+
+A small web page to scan from any device on the home network (phone included): pick 150 / 300 / 600 dpi and color or gray, watch the progress live, preview and download the JPEG. Every scan is also kept in a history folder, so nothing is lost if a download fails. Only one scan runs at a time; while it runs the button is disabled on every open page.
+
+```bash
+uv sync
+uv run chmp-web            # http://<this-machine-ip>:8000
+```
+
+| Variable | Default | |
+|---|---|---|
+| `CHMP_PRINTER_HOST` | `192.168.0.16` | printer IP |
+| `CHMP_SCANS_DIR` | `./scans` | history folder |
+| `CHMP_PORT` | `8000` | HTTP port (binds `0.0.0.0`) |
+
+There is no authentication: run it only on a trusted LAN.
+
+## Development
+
+```bash
+uv sync
+uv run ruff check src tests && uv run ruff format --check src tests
+uv run pytest
+```
 
 ## Where this ended up deployed
 

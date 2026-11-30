@@ -1,0 +1,748 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="Escaneie documentos na Canon G3010 pela rede local.">
+<title>Scanner · Canon G3010</title>
+<style>
+  :root {
+    --bg: #f4f6f8;
+    --surface: #ffffff;
+    --text: #1d2733;
+    --muted: #5b6876;
+    --border: #dde3e9;
+    --track: #e3e9ee;
+    --accent: #2f6f8f;
+    --accent-hover: #285f7b;
+    --accent-text: #ffffff;
+    --focus: #1a73e8;
+    --danger: #b3261e;
+    --danger-bg: #fdecea;
+    --radius: 12px;
+    --gutter: 16px;
+    --touch-target: 48px;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12171c;
+      --surface: #1b222a;
+      --text: #e6ebf0;
+      --muted: #9aa7b4;
+      --border: #2a343e;
+      --track: #2a343e;
+      --accent: #5fb0d3;
+      --accent-hover: #7cc2e0;
+      --accent-text: #0c1a22;
+      --focus: #8ab4f8;
+      --danger: #ff8a80;
+      --danger-bg: #3a1d1b;
+    }
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+
+  [hidden] { display: none !important; }
+
+  html { -webkit-text-size-adjust: 100%; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+
+  main {
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 24px var(--gutter) 48px;
+  }
+
+  h1 { margin: 0 0 20px; font-size: 1.5rem; line-height: 1.25; }
+  h2 { margin: 0 0 12px; font-size: 1.125rem; line-height: 1.3; }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: var(--gutter);
+    margin-bottom: 16px;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  /* Formulário */
+  fieldset { margin: 0 0 16px; padding: 0; border: 0; min-width: 0; }
+  legend { padding: 0; margin-bottom: 8px; font-weight: 600; }
+
+  .choices { display: flex; gap: 8px; }
+
+  .choice { position: relative; flex: 1; }
+
+  .choice input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .choice span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--touch-target);
+    padding: 0 12px;
+    border: 2px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    font-weight: 500;
+    text-align: center;
+  }
+
+  .choice input:checked + span {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+    font-weight: 700;
+  }
+
+  .choice input:focus-visible + span {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  .hint { margin: 8px 0 0; color: var(--muted); font-size: 0.875rem; }
+
+  /* Botões */
+  .button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--touch-target);
+    padding: 0 16px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .button:hover { border-color: var(--accent); }
+
+  .button--primary {
+    width: 100%;
+    min-height: 56px;
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--accent-text);
+    font-size: 1.125rem;
+  }
+
+  .button--primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+
+  .button--danger { color: var(--danger); }
+
+  .button:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+
+  /* Progresso */
+  .status { margin-top: 16px; }
+
+  .status__text { margin: 0 0 8px; font-weight: 600; }
+
+  .status__bytes { margin-left: 4px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  .progress {
+    height: 8px;
+    border-radius: 999px;
+    background: var(--track);
+    overflow: hidden;
+  }
+
+  .progress__bar {
+    width: 40%;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent);
+    animation: progress-slide 1.4s ease-in-out infinite;
+  }
+
+  .progress__bar--receiving {
+    width: 100%;
+    background: repeating-linear-gradient(
+      -45deg,
+      var(--accent) 0 12px,
+      color-mix(in srgb, var(--accent) 65%, var(--track)) 12px 24px
+    );
+    background-size: 34px 34px;
+    animation: progress-stripes 1s linear infinite;
+  }
+
+  @keyframes progress-slide {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(250%); }
+  }
+
+  @keyframes progress-stripes {
+    from { background-position: 0 0; }
+    to { background-position: 34px 0; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .progress__bar,
+    .progress__bar--receiving {
+      width: 100%;
+      animation: none;
+      opacity: 0.6;
+    }
+  }
+
+  .connection { margin: 12px 0 0; color: var(--muted); font-size: 0.875rem; }
+
+  .alert {
+    margin: 16px 0 0;
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: var(--danger-bg);
+    color: var(--danger);
+    font-weight: 600;
+  }
+
+  /* Prévia */
+  .preview { display: block; }
+
+  .preview__image {
+    display: block;
+    width: 100%;
+    max-height: 70vh;
+    margin-bottom: 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--track);
+    object-fit: contain;
+  }
+
+  .preview .button { width: 100%; }
+
+  /* Histórico */
+  .history { margin: 0; padding: 0; list-style: none; }
+
+  .history__item {
+    display: grid;
+    grid-template-columns: 72px 1fr;
+    gap: 4px 12px;
+    padding: 12px 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .history__item:first-child { border-top: 0; padding-top: 0; }
+
+  .history__thumb {
+    width: 72px;
+    height: 72px;
+    border-radius: 8px;
+    background: var(--track);
+    object-fit: cover;
+  }
+
+  .history__meta { align-self: center; min-width: 0; }
+
+  .history__date { display: block; font-weight: 600; }
+
+  .history__details { color: var(--muted); font-size: 0.9375rem; }
+
+  .history__actions {
+    grid-column: 1 / -1;
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  .history__actions .button { flex: 1; padding: 0 8px; }
+
+  .empty { margin: 0; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Scanner · Canon G3010</h1>
+
+  <section class="card" aria-label="Novo scan">
+    <form id="scan-form">
+      <fieldset>
+        <legend>Resolução</legend>
+        <div class="choices">
+          <label class="choice"><input type="radio" name="dpi" value="150"><span>150</span></label>
+          <label class="choice"><input type="radio" name="dpi" value="300" checked><span>300</span></label>
+          <label class="choice"><input type="radio" name="dpi" value="600"><span>600</span></label>
+        </div>
+        <p class="hint">150 prévia · 300 documentos · 600 detalhes finos</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Cor</legend>
+        <div class="choices">
+          <label class="choice"><input type="radio" name="color" value="color" checked><span>Colorido</span></label>
+          <label class="choice"><input type="radio" name="color" value="gray"><span>Cinza</span></label>
+        </div>
+      </fieldset>
+
+      <button type="submit" id="scan-button" class="button button--primary">Escanear</button>
+    </form>
+
+    <div id="status-panel" class="status" hidden>
+      <p class="status__text" id="status-text" aria-live="polite"><span id="stage-label"></span><span id="stage-bytes" class="status__bytes" aria-hidden="true"></span></p>
+      <div class="progress" role="progressbar" aria-label="Progresso do scan">
+        <div id="progress-bar" class="progress__bar"></div>
+      </div>
+    </div>
+
+    <p id="alert" class="alert" role="alert" hidden></p>
+    <p id="connection" class="connection" role="status" hidden>reconectando…</p>
+  </section>
+
+  <section id="preview" class="card preview" aria-labelledby="preview-heading" hidden>
+    <h2 id="preview-heading">Scan concluído</h2>
+    <div id="preview-frame"></div>
+    <a id="preview-download" class="button button--primary" download>Baixar</a>
+  </section>
+
+  <section class="card" aria-labelledby="history-heading">
+    <h2 id="history-heading">Histórico</h2>
+    <p id="history-empty" class="empty" hidden>Nenhum scan ainda</p>
+    <ul id="history-list" class="history"></ul>
+  </section>
+</main>
+
+<script>
+"use strict";
+
+const SCANS_URL = "/api/scans";
+const EVENTS_URL = "/api/scans/current/events";
+const LOCALE = "pt-BR";
+const HTTP_CONFLICT = 409;
+const HTTP_NOT_FOUND = 404;
+const BYTES_PER_MEGABYTE = 1000 * 1000;
+const PENDING_START_TIMEOUT_MS = 5000;
+
+const SCAN_STATE = Object.freeze({
+  IDLE: "idle",
+  RUNNING: "running",
+  DONE: "done",
+  ERROR: "error",
+});
+
+const STAGE_LABELS = Object.freeze({
+  connecting: "Conectando à impressora…",
+  preparing: "Preparando…",
+  scanning: "Digitalizando…",
+  receiving: "Recebendo…",
+});
+
+const COLOR_LABELS = Object.freeze({
+  color: "colorido",
+  gray: "cinza",
+});
+
+const MESSAGES = Object.freeze({
+  scanInProgress: "Já existe um scan em andamento",
+  invalidRequest: "Não foi possível iniciar o scan com essas opções",
+  serverUnreachable: "Não foi possível falar com o servidor. Verifique a conexão e tente de novo.",
+  deleteFailed: "Não foi possível apagar o scan",
+  confirmDelete: "Apagar este scan? Essa ação não pode ser desfeita.",
+});
+
+const megabyteFormat = new Intl.NumberFormat(LOCALE, {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+
+const dateTimeFormat = new Intl.DateTimeFormat(LOCALE, {
+  dateStyle: "short",
+  timeStyle: "short",
+});
+
+const elements = {
+  form: document.getElementById("scan-form"),
+  scanButton: document.getElementById("scan-button"),
+  statusPanel: document.getElementById("status-panel"),
+  stageLabel: document.getElementById("stage-label"),
+  stageBytes: document.getElementById("stage-bytes"),
+  progressBar: document.getElementById("progress-bar"),
+  alert: document.getElementById("alert"),
+  connection: document.getElementById("connection"),
+  preview: document.getElementById("preview"),
+  previewFrame: document.getElementById("preview-frame"),
+  previewDownload: document.getElementById("preview-download"),
+  historyList: document.getElementById("history-list"),
+  historyEmpty: document.getElementById("history-empty"),
+};
+
+const pageState = {
+  isRunning: false,
+  isSubmitting: false,
+  awaitingScanId: null,
+  awaitingTimer: null,
+  lastHandledKey: null,
+  previewId: null,
+};
+
+class ApiError extends Error {}
+
+/* ---------- Formatação ---------- */
+
+function formatMegabytes(bytes) {
+  return `${megabyteFormat.format(bytes / BYTES_PER_MEGABYTE)} MB`;
+}
+
+function formatDateTime(isoString) {
+  return dateTimeFormat.format(new Date(isoString));
+}
+
+function describeScan(scan) {
+  const colorLabel = COLOR_LABELS[scan.color] ?? scan.color;
+
+  return `${scan.dpi} dpi · ${colorLabel} · ${formatMegabytes(scan.size_bytes)}`;
+}
+
+function imageUrlFor(scanId) {
+  return `${SCANS_URL}/${encodeURIComponent(scanId)}/image`;
+}
+
+function downloadUrlFor(scanId) {
+  return `${imageUrlFor(scanId)}?download=1`;
+}
+
+/* ---------- DOM ---------- */
+
+function createElement(tagName, { className, text, attributes = {} } = {}) {
+  const element = document.createElement(tagName);
+
+  if (className) element.className = className;
+
+  if (text !== undefined) element.textContent = text;
+
+  Object.entries(attributes).forEach(([name, value]) => element.setAttribute(name, value));
+
+  return element;
+}
+
+function showAlert(message) {
+  elements.alert.textContent = message;
+  elements.alert.hidden = false;
+}
+
+function hideAlert() {
+  elements.alert.textContent = "";
+  elements.alert.hidden = true;
+}
+
+function setReconnecting(isReconnecting) {
+  elements.connection.hidden = !isReconnecting;
+}
+
+function updateScanButton() {
+  const isBlocked = pageState.isRunning || pageState.isSubmitting || pageState.awaitingScanId !== null;
+
+  elements.scanButton.disabled = isBlocked;
+}
+
+/* ---------- API ---------- */
+
+async function readErrorMessage(response) {
+  if (response.status === HTTP_CONFLICT) return MESSAGES.scanInProgress;
+
+  const body = await response.json().catch(() => null);
+
+  if (typeof body?.detail === "string") return body.detail;
+
+  return MESSAGES.invalidRequest;
+}
+
+async function requestJson(url, options) {
+  const response = await fetch(url, options).catch((cause) => {
+    throw new ApiError(MESSAGES.serverUnreachable, { cause });
+  });
+
+  if (!response.ok) throw new ApiError(await readErrorMessage(response));
+
+  return response;
+}
+
+function readFormValues() {
+  const data = new FormData(elements.form);
+
+  return { dpi: Number(data.get("dpi")), color: data.get("color") };
+}
+
+async function postScan(values) {
+  const response = await requestJson(SCANS_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(values),
+  });
+  const { id } = await response.json();
+
+  return id;
+}
+
+async function fetchHistory() {
+  const response = await requestJson(SCANS_URL);
+  const { scans } = await response.json();
+
+  return scans;
+}
+
+async function deleteScanRequest(scanId) {
+  const response = await fetch(`${SCANS_URL}/${encodeURIComponent(scanId)}`, { method: "DELETE" });
+
+  if (!response.ok && response.status !== HTTP_NOT_FOUND) {
+    throw new ApiError(MESSAGES.deleteFailed);
+  }
+}
+
+/* ---------- Início do scan ---------- */
+
+function clearAwaitingStart() {
+  clearTimeout(pageState.awaitingTimer);
+  pageState.awaitingScanId = null;
+  pageState.awaitingTimer = null;
+  updateScanButton();
+}
+
+function awaitStartOf(scanId) {
+  pageState.awaitingScanId = scanId;
+  pageState.awaitingTimer = setTimeout(clearAwaitingStart, PENDING_START_TIMEOUT_MS);
+}
+
+function describeFailure(error) {
+  if (error instanceof ApiError) return error.message;
+
+  console.error("Falha inesperada ao iniciar o scan", error);
+
+  return MESSAGES.serverUnreachable;
+}
+
+async function handleSubmit(event) {
+  event.preventDefault();
+  hideAlert();
+  pageState.isSubmitting = true;
+  updateScanButton();
+
+  try {
+    awaitStartOf(await postScan(readFormValues()));
+  } catch (error) {
+    showAlert(describeFailure(error));
+  } finally {
+    pageState.isSubmitting = false;
+    updateScanButton();
+  }
+}
+
+/* ---------- Progresso ao vivo ---------- */
+
+function renderProgress(snapshot) {
+  const isRunning = snapshot.state === SCAN_STATE.RUNNING;
+  const isReceiving = snapshot.stage === "receiving";
+
+  elements.statusPanel.hidden = !isRunning;
+
+  if (!isRunning) return;
+
+  elements.stageLabel.textContent = STAGE_LABELS[snapshot.stage] ?? STAGE_LABELS.connecting;
+  elements.stageBytes.textContent = isReceiving ? formatMegabytes(snapshot.bytes_received) : "";
+  elements.progressBar.classList.toggle("progress__bar--receiving", isReceiving);
+}
+
+function buildPreviewImage(scanId) {
+  const image = createElement("img", {
+    className: "preview__image",
+    attributes: { src: imageUrlFor(scanId), alt: "Prévia do scan concluído" },
+  });
+
+  image.addEventListener("error", hidePreview);
+
+  return image;
+}
+
+function showPreview(scanId) {
+  pageState.previewId = scanId;
+  elements.previewFrame.replaceChildren(buildPreviewImage(scanId));
+  elements.previewDownload.href = downloadUrlFor(scanId);
+  elements.preview.hidden = false;
+}
+
+function hidePreview() {
+  pageState.previewId = null;
+  elements.preview.hidden = true;
+  elements.previewFrame.replaceChildren();
+}
+
+function isFinalState(state) {
+  return state === SCAN_STATE.DONE || state === SCAN_STATE.ERROR;
+}
+
+function handleFinalSnapshot(snapshot) {
+  const handledKey = `${snapshot.id}:${snapshot.state}`;
+
+  if (handledKey === pageState.lastHandledKey) return;
+
+  pageState.lastHandledKey = handledKey;
+
+  if (snapshot.state === SCAN_STATE.DONE) {
+    showPreview(snapshot.id);
+    loadHistory();
+
+    return;
+  }
+
+  showAlert(snapshot.error ?? "Falha no scan");
+}
+
+function handleRunningSnapshot() {
+  pageState.lastHandledKey = null;
+  hideAlert();
+  hidePreview();
+}
+
+function renderSnapshot(snapshot) {
+  pageState.isRunning = snapshot.state === SCAN_STATE.RUNNING;
+
+  if (snapshot.id !== null && snapshot.id === pageState.awaitingScanId) clearAwaitingStart();
+
+  if (pageState.isRunning) handleRunningSnapshot();
+
+  if (isFinalState(snapshot.state)) handleFinalSnapshot(snapshot);
+
+  renderProgress(snapshot);
+  updateScanButton();
+}
+
+function handleEventMessage(event) {
+  setReconnecting(false);
+
+  try {
+    renderSnapshot(JSON.parse(event.data));
+  } catch (error) {
+    console.error("Evento de progresso inválido", event.data, error);
+  }
+}
+
+function connectToEvents() {
+  const source = new EventSource(EVENTS_URL);
+
+  source.addEventListener("open", () => setReconnecting(false));
+  source.addEventListener("message", handleEventMessage);
+  source.addEventListener("error", () => setReconnecting(true));
+}
+
+/* ---------- Histórico ---------- */
+
+function buildThumbnail(scan) {
+  return createElement("img", {
+    className: "history__thumb",
+    attributes: { src: scan.image_url, alt: "", loading: "lazy", width: "72", height: "72" },
+  });
+}
+
+function buildMeta(scan) {
+  const meta = createElement("div", { className: "history__meta" });
+  const date = createElement("time", {
+    className: "history__date",
+    text: formatDateTime(scan.created_at),
+    attributes: { datetime: scan.created_at },
+  });
+  const details = createElement("span", { className: "history__details", text: describeScan(scan) });
+
+  meta.append(date, details);
+
+  return meta;
+}
+
+function buildActions(scan) {
+  const actions = createElement("div", { className: "history__actions" });
+  const view = createElement("a", {
+    className: "button",
+    text: "Ver",
+    attributes: { href: scan.image_url, target: "_blank", rel: "noopener" },
+  });
+  const download = createElement("a", {
+    className: "button",
+    text: "Baixar",
+    attributes: { href: scan.download_url, download: "" },
+  });
+  const remove = createElement("button", {
+    className: "button button--danger",
+    text: "Apagar",
+    attributes: { type: "button" },
+  });
+
+  remove.addEventListener("click", () => deleteScan(scan.id));
+  actions.append(view, download, remove);
+
+  return actions;
+}
+
+function buildHistoryItem(scan) {
+  const item = createElement("li", { className: "history__item" });
+
+  item.append(buildThumbnail(scan), buildMeta(scan), buildActions(scan));
+
+  return item;
+}
+
+function renderHistory(scans) {
+  elements.historyList.replaceChildren(...scans.map(buildHistoryItem));
+  elements.historyEmpty.hidden = scans.length > 0;
+}
+
+async function loadHistory() {
+  try {
+    renderHistory(await fetchHistory());
+  } catch (error) {
+    console.error("Falha ao carregar o histórico", error);
+    showAlert(describeFailure(error));
+  }
+}
+
+async function deleteScan(scanId) {
+  if (!window.confirm(MESSAGES.confirmDelete)) return;
+
+  try {
+    await deleteScanRequest(scanId);
+  } catch (error) {
+    showAlert(describeFailure(error));
+
+    return;
+  }
+
+  if (pageState.previewId === scanId) hidePreview();
+
+  await loadHistory();
+}
+
+/* ---------- Inicialização ---------- */
+
+function init() {
+  elements.form.addEventListener("submit", handleSubmit);
+  connectToEvents();
+  loadHistory();
+}
+
+init();
+</script>
+</body>
+</html>
