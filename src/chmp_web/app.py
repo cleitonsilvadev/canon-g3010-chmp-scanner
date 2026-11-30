@@ -1,5 +1,6 @@
 import asyncio
 import json
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -12,6 +13,7 @@ from pydantic import BaseModel
 
 import chmp_scan
 
+from .bundle import MAX_SCANS_PER_BUNDLE, BundleFile, build_pdf, build_zip, in_number_order, split_scan_ids
 from .config import Settings
 from .discovery import PrinterDiscovery, ZeroconfDiscovery
 from .jobs import STATE_RUNNING, JobSnapshot, ScanAlreadyRunningError, ScanFunc, ScanManager
@@ -31,8 +33,12 @@ STATIC_DIR = Path(__file__).parent / "static"
 INDEX_HTML = STATIC_DIR / "index.html"
 KEEPALIVE_SECONDS = 15
 KEEPALIVE_COMMENT = ": keepalive\n\n"
+# How often an idle event stream checks whether the server is shutting down.
+STOP_CHECK_SECONDS = 0.5
 MESSAGE_ALREADY_RUNNING = "Já existe um scan em andamento"
 MESSAGE_NOT_FOUND = "Scan não encontrado"
+MESSAGE_CHOOSE_SCANS = "Escolha ao menos um scan"
+MESSAGE_TOO_MANY_SCANS = f"Escolha no máximo {MAX_SCANS_PER_BUNDLE} scans por vez"
 MESSAGE_CHOOSE_PRINTER = "Escolha uma impressora"
 CODE_NO_PRINTER = "no_printer"
 MESSAGE_PRINTER_NOT_FOUND = "Impressora não encontrada"
@@ -71,20 +77,30 @@ def record_to_dict(record: ScanRecord) -> dict:
     }
 
 
-async def stream_events(manager: ScanManager) -> AsyncIterator[str]:
-    """Send the current snapshot, then every change; never ends on its own."""
+async def stream_events(manager: ScanManager, stopping: threading.Event) -> AsyncIterator[str]:
+    """Send the current snapshot, then every change, until the server starts shutting down.
+
+    Ending the stream on shutdown lets the browser connection close cleanly, so
+    Ctrl+C does not have to cancel it after the graceful-shutdown timeout.
+    """
     subscription = manager.subscribe()
+    loop = asyncio.get_running_loop()
 
     try:
         yield format_event(subscription.initial)
+        last_sent_at = loop.time()
 
-        while True:
+        while not stopping.is_set():
             try:
-                snapshot = await asyncio.wait_for(subscription.queue.get(), KEEPALIVE_SECONDS)
+                snapshot = await asyncio.wait_for(subscription.queue.get(), STOP_CHECK_SECONDS)
             except TimeoutError:
-                yield KEEPALIVE_COMMENT
+                if loop.time() - last_sent_at >= KEEPALIVE_SECONDS:
+                    last_sent_at = loop.time()
+                    yield KEEPALIVE_COMMENT
+
                 continue
 
+            last_sent_at = loop.time()
             yield format_event(snapshot)
     finally:
         manager.unsubscribe(subscription)
@@ -137,7 +153,42 @@ def printer_router(directory: PrinterDirectory, manager: ScanManager) -> APIRout
     return router
 
 
-def scan_router(manager: ScanManager, storage: ScanStorage) -> APIRouter:
+def bundle_router(storage: ScanStorage) -> APIRouter:
+    router = APIRouter(prefix="/api/scans")
+
+    def selected_records(raw_ids: str) -> list[ScanRecord]:
+        scan_ids = split_scan_ids(raw_ids)
+
+        if not scan_ids:
+            raise HTTPException(status_code=422, detail=MESSAGE_CHOOSE_SCANS)
+
+        if len(scan_ids) > MAX_SCANS_PER_BUNDLE:
+            raise HTTPException(status_code=422, detail=MESSAGE_TOO_MANY_SCANS)
+
+        records_by_id = {record.id: record for record in storage.list()}
+
+        for scan_id in scan_ids:
+            if scan_id not in records_by_id:
+                raise HTTPException(status_code=404, detail=f"{MESSAGE_NOT_FOUND}: {scan_id}")
+
+        return in_number_order([records_by_id[scan_id] for scan_id in scan_ids])
+
+    def attachment(bundle: BundleFile) -> Response:
+        headers = {"Content-Disposition": f'attachment; filename="{bundle.filename}"'}
+        return Response(bundle.content, media_type=bundle.media_type, headers=headers)
+
+    @router.get("/bundle.zip")
+    def bundle_zip(ids: str = "") -> Response:
+        return attachment(build_zip(selected_records(ids), storage.directory))
+
+    @router.get("/bundle.pdf")
+    def bundle_pdf(ids: str = "") -> Response:
+        return attachment(build_pdf(selected_records(ids), storage.directory))
+
+    return router
+
+
+def scan_router(manager: ScanManager, storage: ScanStorage, stopping: threading.Event) -> APIRouter:
     router = APIRouter(prefix="/api/scans")
 
     def existing_image_path(scan_id: str) -> Path:
@@ -162,7 +213,7 @@ def scan_router(manager: ScanManager, storage: ScanStorage) -> APIRouter:
     @router.get("/current/events")
     def current_events() -> StreamingResponse:
         headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
-        return StreamingResponse(stream_events(manager), media_type="text/event-stream", headers=headers)
+        return StreamingResponse(stream_events(manager, stopping), media_type="text/event-stream", headers=headers)
 
     @router.get("")
     def list_scans() -> dict:
@@ -214,8 +265,11 @@ def create_app(
     app = FastAPI(title="Scanner · Canon G3010", lifespan=lifespan)
     app.state.manager = manager
     app.state.printers = directory
+    # Set by the server on Ctrl+C so open event streams end before uvicorn waits on them.
+    app.state.stop_streams = threading.Event()
     app.include_router(printer_router(directory, manager))
-    app.include_router(scan_router(manager, storage))
+    app.include_router(bundle_router(storage))
+    app.include_router(scan_router(manager, storage, app.state.stop_streams))
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
     @app.get("/", include_in_schema=False)

@@ -210,7 +210,7 @@ def test_event_stream_sends_snapshot_then_progress(tmp_path):
     manager = ScanManager(fake_scan, ScanStorage(tmp_path), lambda: ResolvedPrinter(PRINTER_NAME, PRINTER_HOST))
 
     async def collect_until_done():
-        events = stream_events(manager)
+        events = stream_events(manager, threading.Event())
         received = [json.loads((await anext(events)).removeprefix("data: "))]
         manager.start(300, "color")
 
@@ -272,3 +272,19 @@ def test_static_fonts_are_served(tmp_path):
 
     assert response.status_code == 200
     assert response.content[:4] == b"wOF2"
+
+
+def test_event_stream_ends_when_server_stops(tmp_path):
+    manager = ScanManager(fake_scan, ScanStorage(tmp_path), lambda: ResolvedPrinter(PRINTER_NAME, PRINTER_HOST))
+    stopping = threading.Event()
+
+    async def drain():
+        events = stream_events(manager, stopping)
+        await anext(events)
+        stopping.set()
+        return [event async for event in events]
+
+    remaining = asyncio.run(asyncio.wait_for(drain(), WAIT_TIMEOUT_SECONDS))
+
+    assert remaining == []
+    assert manager._subscriptions == set()

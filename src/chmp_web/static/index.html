@@ -469,7 +469,8 @@
 
   .button--primary:hover { background: color-mix(in srgb, var(--ink) 86%, var(--ground)); }
 
-  .button:disabled {
+  .button:disabled,
+  .button[aria-disabled="true"] {
     cursor: not-allowed;
     border-color: var(--hair);
     background: var(--hair);
@@ -514,17 +515,43 @@
 
   .sheet {
     margin-top: 20px;
-    padding: 14px 0 20px;
+    padding: 0 0 20px;
     border-top: 1px solid var(--hair);
   }
 
+  .sheet__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 44px;
+    margin: 0 var(--gutter);
+  }
+
   .sheet__title {
-    margin: 0 var(--gutter) 10px;
+    margin: 0;
     font: 600 12px/16px var(--ui);
     letter-spacing: .08em;
     text-transform: uppercase;
     color: var(--muted);
   }
+
+  /* "N selecionados · Selecionar todos", shown only while choosing scans. */
+  .select-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 0 var(--gutter);
+    color: var(--muted);
+  }
+
+  .select-line__count {
+    margin: 0;
+    color: var(--ink);
+  }
+
+  .select-line__count .num { font-size: 17px; }
 
   .sheet__empty {
     margin: 0 var(--gutter);
@@ -546,7 +573,7 @@
 
   @media (min-width: 900px) {
     .sheet { margin: 28px var(--gutter) 0; }
-    .sheet__title, .sheet__empty { margin-inline: 0; }
+    .sheet__head, .select-line, .sheet__empty { margin-inline: 0; }
     .strip {
       padding-inline: 0;
       display: grid;
@@ -571,6 +598,7 @@
   @media (min-width: 900px) { .contact { width: 100%; } }
 
   .contact__frame {
+    position: relative;
     display: block;
     border: 3px solid var(--edge);
     border-top-width: 0;
@@ -602,6 +630,34 @@
   }
 
   .contact[aria-current="true"] .contact__frame { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+  /* Selection mode: a small square in the frame's corner, ticked when chosen. */
+  .contact__check {
+    position: absolute;
+    top: 20px;
+    right: 4px;
+    display: none;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border: 1.5px solid var(--edge);
+    border-radius: 3px;
+    background: var(--ground);
+    color: var(--ink);
+  }
+
+  .contact__check svg {
+    width: 14px;
+    height: 14px;
+    stroke-width: 2.5;
+    visibility: hidden;
+  }
+
+  .contact[aria-pressed] .contact__check { display: grid; }
+
+  .contact[aria-pressed="true"] .contact__check svg { visibility: visible; }
+
+  .contact[aria-pressed="true"] .contact__frame { outline: 2px solid var(--ink); outline-offset: 0; }
 
   /* ---------- controls: the thumb zone ---------- */
 
@@ -696,6 +752,15 @@
     line-height: 18px;
     color: var(--red-text);
   }
+
+  /* Selection mode: this bar takes the place of the scan controls. */
+  .select-bar__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .select-bar__row .button { min-height: 52px; font-size: 16px; }
 
   /* ---------- undo bar ---------- */
 
@@ -1003,7 +1068,17 @@
   </section>
 
   <section class="sheet" aria-labelledby="sheet-title">
-    <h2 class="sheet__title" id="sheet-title">Histórico</h2>
+    <div class="sheet__head">
+      <h2 class="sheet__title" id="sheet-title">Histórico</h2>
+      <button class="link" type="button" id="select-button" hidden>Selecionar</button>
+    </div>
+
+    <div class="select-line" id="select-line" hidden>
+      <p class="select-line__count" id="select-count" role="status"><span class="num" id="select-number">0</span> <span id="select-word">selecionados</span></p>
+      <span aria-hidden="true">·</span>
+      <button class="link" type="button" id="select-all-button">Selecionar todos</button>
+    </div>
+
     <ol class="strip" id="strip"></ol>
     <p class="sheet__empty" id="sheet-empty" hidden>Os scans aparecem aqui, numerados.</p>
   </section>
@@ -1027,6 +1102,20 @@
     </div>
     <p class="controls__notice" id="form-notice" role="alert" hidden></p>
   </form>
+
+  <section class="controls select-bar" id="select-bar" aria-label="Baixar scans selecionados" hidden>
+    <div class="select-bar__row">
+      <a class="button" id="download-pdf">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>
+        Baixar PDF
+      </a>
+      <a class="button" id="download-zip">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l2-3h14l2 3v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/><path d="M3 7h18M10 12h4"/></svg>
+        Baixar ZIP
+      </a>
+    </div>
+    <p class="controls__notice" id="select-limit" role="status" hidden>Escolha no máximo 50 scans por vez</p>
+  </section>
 </main>
 
 <dialog class="panel" id="printer-panel" aria-labelledby="panel-title">
@@ -1078,6 +1167,9 @@
   const API_PRINTERS = "/api/printers";
   const API_PRINTER_SELECTED = "/api/printers/selected";
   const API_PRINTERS_REFRESH = "/api/printers/refresh";
+  const API_BUNDLE = "/api/scans/bundle";
+  const MAX_BUNDLE_SCANS = 50;
+  const BUNDLE_FORMAT_NAME = { pdf: "PDF", zip: "ZIP" };
   const JSON_HEADERS = { "Content-Type": "application/json" };
   const HTTP_CONFLICT = 409;
   const NO_PRINTER_CODE = "no_printer";
@@ -1204,6 +1296,15 @@
     deleteButton: document.getElementById("delete-button"),
     strip: document.getElementById("strip"),
     sheetEmpty: document.getElementById("sheet-empty"),
+    selectButton: document.getElementById("select-button"),
+    selectLine: document.getElementById("select-line"),
+    selectNumber: document.getElementById("select-number"),
+    selectWord: document.getElementById("select-word"),
+    selectAllButton: document.getElementById("select-all-button"),
+    selectBar: document.getElementById("select-bar"),
+    selectLimit: document.getElementById("select-limit"),
+    downloadPdf: document.getElementById("download-pdf"),
+    downloadZip: document.getElementById("download-zip"),
     form: document.getElementById("scan-form"),
     quality: document.getElementById("quality"),
     color: document.getElementById("color"),
@@ -1229,6 +1330,7 @@
     printerPollTimer: null,
     printerListSignature: null,
     panelOpener: null,
+    selection: { active: false, ids: new Set() },
   };
 
   // ---------- formatting ----------
@@ -1328,10 +1430,12 @@
   // ---------- rendering ----------
 
   function render() {
+    pruneSelection();
     renderPrinter();
     renderFrame();
     renderResult();
     renderStrip();
+    renderSelection();
     renderControls();
     renderPanel();
   }
@@ -1613,9 +1717,10 @@
     const button = document.createElement("button");
     button.type = "button";
     button.className = "contact";
-    button.setAttribute("aria-current", String(isSelected));
+    button.dataset.scanId = scan.id;
+    applyContactMode(button, isSelected);
     button.setAttribute("aria-label", `${scanLabel(scan)}, ${describeScan(scan)}`);
-    button.addEventListener("click", () => selectScan(scan.id));
+    button.addEventListener("click", () => handleContactClick(scan.id));
 
     const frame = document.createElement("span");
     frame.className = "contact__frame";
@@ -1635,10 +1740,169 @@
     when.className = "contact__when";
     when.textContent = formatWhen(scan.created_at);
 
-    frame.append(edge, image);
+    frame.append(edge, image, buildContactCheck());
     button.append(frame, when);
     item.append(button);
     return item;
+  }
+
+  function buildContactCheck() {
+    const check = document.createElement("span");
+    check.className = "contact__check";
+    check.setAttribute("aria-hidden", "true");
+    check.innerHTML = '<svg class="icon" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+    return check;
+  }
+
+  // In selection mode a contact is a toggle; otherwise it marks the scan in focus.
+  function applyContactMode(button, isCurrent) {
+    if (isSelecting()) {
+      button.removeAttribute("aria-current");
+      button.setAttribute("aria-pressed", String(app.selection.ids.has(button.dataset.scanId)));
+      return;
+    }
+
+    button.removeAttribute("aria-pressed");
+    button.setAttribute("aria-current", String(isCurrent));
+  }
+
+  function handleContactClick(scanId) {
+    if (isSelecting()) {
+      toggleScanSelection(scanId);
+      return;
+    }
+
+    selectScan(scanId);
+  }
+
+  // ---------- selection and bulk download ----------
+
+  function isSelecting() {
+    return app.selection.active;
+  }
+
+  // Ids in the order of the strip, so the download follows what the person sees.
+  function selectedIdsInStripOrder() {
+    return visibleScans()
+      .map((scan) => scan.id)
+      .filter((id) => app.selection.ids.has(id));
+  }
+
+  // A deleted scan (pending undo included) leaves the selection; no scans left ends the mode.
+  function pruneSelection() {
+    const visibleIds = new Set(visibleScans().map((scan) => scan.id));
+
+    for (const id of app.selection.ids) {
+      if (!visibleIds.has(id)) {
+        app.selection.ids.delete(id);
+      }
+    }
+
+    if (visibleIds.size === 0) {
+      app.selection.active = false;
+    }
+  }
+
+  function toggleScanSelection(scanId) {
+    const { ids } = app.selection;
+
+    if (ids.has(scanId)) {
+      ids.delete(scanId);
+    } else {
+      ids.add(scanId);
+    }
+
+    renderSelection();
+  }
+
+  function toggleSelectionMode() {
+    app.selection.active = !isSelecting();
+    app.selection.ids.clear();
+    renderSelection();
+    announce(isSelecting() ? "Modo de seleção. Toque nos scans para escolher." : "Seleção cancelada.");
+  }
+
+  function toggleSelectAll() {
+    const scans = visibleScans();
+    const allSelected = app.selection.ids.size === scans.length;
+
+    app.selection.ids.clear();
+
+    if (!allSelected) {
+      scans.forEach((scan) => app.selection.ids.add(scan.id));
+    }
+
+    renderSelection();
+  }
+
+  function renderSelection() {
+    const selectedIds = selectedIdsInStripOrder();
+    const totalScans = visibleScans().length;
+
+    elements.selectButton.hidden = totalScans === 0;
+    elements.selectButton.textContent = isSelecting() ? "Cancelar" : "Selecionar";
+    elements.selectLine.hidden = !isSelecting();
+    elements.selectBar.hidden = !isSelecting();
+    elements.form.hidden = isSelecting();
+
+    renderSelectionCount(selectedIds.length, totalScans);
+    renderBundleLink(elements.downloadPdf, "pdf", selectedIds);
+    renderBundleLink(elements.downloadZip, "zip", selectedIds);
+    elements.selectLimit.textContent = `Escolha no máximo ${MAX_BUNDLE_SCANS} scans por vez`;
+    elements.selectLimit.hidden = selectedIds.length <= MAX_BUNDLE_SCANS;
+
+    const currentId = selectedScan()?.id;
+
+    for (const button of elements.strip.querySelectorAll(".contact")) {
+      applyContactMode(button, button.dataset.scanId === currentId);
+    }
+  }
+
+  function renderSelectionCount(selectedCount, totalScans) {
+    const allSelected = totalScans > 0 && selectedCount === totalScans;
+
+    elements.selectNumber.textContent = selectedCount;
+    elements.selectWord.textContent = selectedCount === 1 ? "selecionado" : "selecionados";
+    elements.selectAllButton.textContent = allSelected ? "Limpar" : "Selecionar todos";
+  }
+
+  function bundleLabel(format, count) {
+    const formatName = BUNDLE_FORMAT_NAME[format];
+
+    if (count === 0) {
+      return `Baixar em ${formatName}: selecione ao menos um scan`;
+    }
+
+    if (count > MAX_BUNDLE_SCANS) {
+      return `Baixar em ${formatName}: escolha no máximo ${MAX_BUNDLE_SCANS} scans`;
+    }
+
+    return `Baixar ${count} ${count === 1 ? "scan" : "scans"} em ${formatName}`;
+  }
+
+  // The commas separate the ids on purpose; the server splits on them.
+  function bundleUrl(format, ids) {
+    return `${API_BUNDLE}.${format}?ids=${ids.map(encodeURIComponent).join(",")}`;
+  }
+
+  // A link cannot be disabled: without href it is inert, and aria-disabled says so.
+  function renderBundleLink(link, format, ids) {
+    const canDownload = ids.length > 0 && ids.length <= MAX_BUNDLE_SCANS;
+
+    link.setAttribute("aria-label", bundleLabel(format, ids.length));
+
+    if (!canDownload) {
+      link.removeAttribute("href");
+      link.removeAttribute("download");
+      link.setAttribute("role", "link");
+      link.setAttribute("aria-disabled", "true");
+      return;
+    }
+
+    link.href = bundleUrl(format, ids);
+    link.download = "";
+    link.removeAttribute("role");
+    link.removeAttribute("aria-disabled");
   }
 
   function renderControls() {
@@ -2194,13 +2458,24 @@
   elements.shareButton.addEventListener("click", shareSelected);
   elements.deleteButton.addEventListener("click", requestDelete);
   elements.undoButton.addEventListener("click", undoDelete);
+  elements.selectButton.addEventListener("click", toggleSelectionMode);
+  elements.selectAllButton.addEventListener("click", toggleSelectAll);
 
-  // The sticky controls change height (hint line, text size); the frame size
-  // and the undo bar read it from --controls-height.
-  new ResizeObserver(([entry]) => {
-    const height = Math.ceil(entry.borderBoxSize[0].blockSize);
-    document.documentElement.style.setProperty("--controls-height", `${height}px`);
-  }).observe(elements.form);
+  // The sticky controls (the scan form, or the download bar in selection mode)
+  // change height (hint line, text size); the frame size and the undo bar read
+  // it from --controls-height.
+  function publishControlsHeight() {
+    const activeControls = isSelecting() ? elements.selectBar : elements.form;
+    const height = Math.ceil(activeControls.getBoundingClientRect().height);
+
+    if (height > 0) {
+      document.documentElement.style.setProperty("--controls-height", `${height}px`);
+    }
+  }
+
+  const controlsObserver = new ResizeObserver(publishControlsHeight);
+  controlsObserver.observe(elements.form);
+  controlsObserver.observe(elements.selectBar);
   window.addEventListener("pagehide", commitPendingDelete);
 
   async function init() {
